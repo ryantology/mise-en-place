@@ -1,5 +1,6 @@
 # Dependencies
 /node_modules
+/print-agent/node_modules
 /vendor
 
 # Build output

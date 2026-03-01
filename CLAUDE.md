@@ -52,7 +52,7 @@ php artisan route:list      # Show all registered routes
 ### Two-Part System
 
 1. **Cloud App** (this repo) — Laravel + Inertia/Vue web app for recipe management, parsing, and print job queuing
-2. **Print Agent** (`print-agent/`) — Lightweight PHP service that runs on a Raspberry Pi, polls for print jobs, and sends ESC/POS commands to the printer over TCP port 9100
+2. **Print Agent** (`print-agent/`) — Node.js service that runs on a Raspberry Pi, connects via WebSocket (Laravel Reverb), receives print jobs in real-time, and sends ESC/POS commands to the printer over TCP port 9100
 
 The cloud app never knows the printer's IP address. The print agent owns all printer configuration locally.
 
@@ -60,10 +60,14 @@ The cloud app never knows the printer's IP address. The print agent owns all pri
 - **Services** (`app/Services/`): Business logic
   - `RecipeScraperService` — URL scraping, JSON-LD extraction, DOM parsing
   - `RecipeParserService` — Claude API integration for recipe formatting
-  - `ReceiptFormatterService` — Recipe data to ESC/POS commands (planned)
-  - `PrintService` — Print job queue management (planned)
+  - `ReceiptFormatterService` — Recipe data to ESC/POS commands
+- **Events** (`app/Events/`): Broadcast events
+  - `PrintJobCreated` — Broadcasts on `private-agent.{agentId}` channel when a print job is queued
 - **Models** (`app/Models/`): Eloquent models with JSON cast fields
 - **Controllers** (`app/Http/Controllers/`): Thin controllers that delegate to services
+  - `PrintAgentApiController` — REST API for agent job status updates
+- **Middleware** (`app/Http/Middleware/`):
+  - `AuthenticatePrintAgent` — Bearer token auth for print agent API/WebSocket
 
 ### Frontend Structure
 - **Pages** (`resources/js/Pages/`): Inertia page components
@@ -73,11 +77,16 @@ The cloud app never knows the printer's IP address. The print agent owns all pri
 ### Key Domain Models
 - `Recipe` — The core entity. Stores raw scraped content and parsed JSON for each of the three sections (shopping_list, mise_en_place, cooking_steps)
 - `PrintJob` — Tracks print requests. Links a recipe to a print agent with status tracking
-- `PrintAgent` — Registered Raspberry Pi agents that poll for and execute print jobs. Authenticated via API token
+- `PrintAgent` — Registered Raspberry Pi agents that receive and execute print jobs via WebSocket. Authenticated via 64-char API token. Each agent maps to one printer; one is marked `is_default`.
 
 ### Recipe Data Flow
 ```
-URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob (queue) → Print Agent (poll + print)
+URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob (queue) → PrintJobCreated event (WebSocket) → Print Agent (receive + print)
+```
+
+### Print Job State Machine
+```
+pending → sent (agent received) → completed / failed
 ```
 
 ## Key Patterns
