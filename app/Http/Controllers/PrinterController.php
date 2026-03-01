@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\PrintAgent;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -35,5 +37,34 @@ class PrinterController extends Controller
         return Inertia::render('Printers/Index', [
             'printers' => $printers,
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+        ]);
+
+        $isDefault = PrintAgent::count() === 0;
+
+        $agent = PrintAgent::create([
+            'name' => $validated['name'],
+            'is_default' => $isDefault,
+        ]);
+
+        return redirect()->route('printers.index')
+            ->with('created_printer', [
+                'id' => $agent->id,
+                'name' => $agent->name,
+                'api_token' => $agent->api_token,
+            ]);
+    }
+
+    public function destroy(PrintAgent $printAgent): RedirectResponse
+    {
+        $printAgent->delete();
+
+        return redirect()->route('printers.index')
+            ->with('success', 'Printer deleted.');
     }
 }
