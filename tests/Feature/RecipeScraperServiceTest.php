@@ -125,6 +125,30 @@ class RecipeScraperServiceTest extends TestCase
         $this->assertEquals('1h 15m 30s', $method->invoke($scraper, 'PT1H15M30S'));
     }
 
+    public function test_handles_array_duration_in_json_ld(): void
+    {
+        $html = $this->buildHtmlWithJsonLd([
+            '@type' => 'Recipe',
+            'name' => 'Array Duration Recipe',
+            'prepTime' => ['PT15M'],
+            'cookTime' => ['PT1H', 'PT30M'],
+            'recipeIngredient' => ['1 cup flour'],
+            'recipeInstructions' => [
+                ['@type' => 'HowToStep', 'text' => 'Mix.'],
+            ],
+        ]);
+
+        $scraper = new RecipeScraperService();
+        $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
+
+        $method = new \ReflectionMethod($scraper, 'extractJsonLd');
+        $result = $method->invoke($scraper, $crawler);
+
+        $this->assertNotNull($result);
+        $this->assertStringContains('Prep Time', $result['text']);
+        $this->assertStringContains('Cook Time', $result['text']);
+    }
+
     private function buildHtmlWithJsonLd(array $data): string
     {
         $json = json_encode($data);
