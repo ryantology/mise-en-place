@@ -1,0 +1,57 @@
+name: Claude Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+jobs:
+  claude-review:
+    if: github.actor == 'claude[bot]' || !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Claude Code Review
+        id: claude-review
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: 'claude[bot]'
+          claude_args: '--model claude-opus-4-6 --max-turns 15 --allowedTools "Edit,MultiEdit,Glob,Grep,LS,Read,Write,Bash(git:*),Bash(gh:*)"'
+          prompt: |
+            Review this pull request using the review style defined in .github/review-style.md.
+            Read that file first, then review the PR diff following those guidelines exactly.
+            Use `git diff origin/main...HEAD` to see the changes. Do not use compound shell commands with && or |.
+
+            Focus on:
+            1. Data integrity & race conditions
+            2. Performance & scalability
+            3. Security & data exposure
+            4. Business logic correctness
+            5. Architecture & organization
+
+            Before posting comments, check existing review threads on this PR using `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments`.
+            Do not re-raise issues that were previously flagged and resolved as won't fix or non-issue.
+
+            Use the review style's tone: lead with questions, be concise, use "we" not "you".
+            For clean PRs with only minor suggestions, approve. Request changes only for real issues.
+
+            IMPORTANT — How to post your review:
+            Do NOT create temporary files or use heredocs. Only use simple `gh` commands.
+
+            1. Get the latest commit SHA: `git rev-parse HEAD`
+            2. Post each inline comment individually:
+               gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments -f body="Your comment" -f path="relative/file/path" -F line=42 -f commit_id="COMMIT_SHA" -f side=RIGHT
+            3. After all inline comments are posted, submit your review verdict:
+               gh pr review ${{ github.event.pull_request.number }} --approve --body "Summary"
+               OR
+               gh pr review ${{ github.event.pull_request.number }} --request-changes --body "Summary"
