@@ -103,7 +103,7 @@ function deleteRecipe() {
                     @click="printRecipe"
                     :disabled="printing"
                 >
-                    {{ printing ? 'Queuing...' : 'Print' }}
+                    {{ printing ? 'Printing...' : 'Print' }}
                 </Button>
                 <Button
                     variant="ghost"
