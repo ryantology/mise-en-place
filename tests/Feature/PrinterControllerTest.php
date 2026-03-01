@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\PrintAgent;
-use App\Models\PrintJob;
 use App\Models\Recipe;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;

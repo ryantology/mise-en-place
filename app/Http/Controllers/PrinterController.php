@@ -12,8 +12,7 @@ class PrinterController extends Controller
     {
         $printers = PrintAgent::with(['printJobs' => function ($query) {
             $query->with('recipe:id,title')
-                ->latest('requested_at')
-                ->limit(10);
+                ->latest('requested_at');
         }])->get()->map(function (PrintAgent $agent) {
             return [
                 'id' => $agent->id,
@@ -21,7 +20,7 @@ class PrinterController extends Controller
                 'is_default' => $agent->is_default,
                 'is_online' => $agent->last_seen_at && $agent->last_seen_at->greaterThan(now()->subMinutes(2)),
                 'last_seen_at' => $agent->last_seen_at?->toISOString(),
-                'recent_jobs' => $agent->printJobs->map(fn ($job) => [
+                'recent_jobs' => $agent->printJobs->take(10)->map(fn ($job) => [
                     'id' => $job->id,
                     'recipe_title' => $job->recipe?->title ?? 'Unknown',
                     'status' => $job->status,
