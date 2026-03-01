@@ -8,9 +8,20 @@ use Mike42\Escpos\Printer;
 
 class ReceiptFormatterService
 {
-    private const LINE_WIDTH = 48; // Font A on 80mm paper
+    private int $lineWidth = 48; // Font A on 80mm paper
 
     private const CUT_FEED_LINES = 3;
+
+    /**
+     * Return the appropriate character line width for a given paper width in mm.
+     */
+    public static function lineWidthForPaper(int $paperWidthMm): int
+    {
+        return match ($paperWidthMm) {
+            58 => 32,
+            default => 48,
+        };
+    }
 
     private const SECTION_LABELS = [
         'produce' => 'PRODUCE',
@@ -25,12 +36,12 @@ class ReceiptFormatterService
      * Print all three sections for a recipe, each followed by an auto-cut.
      * Creates and closes a Printer from the given connector.
      */
-    public function printAll(Recipe $recipe, PrintConnector $connector): void
+    public function printAll(Recipe $recipe, PrintConnector $connector, int $lineWidth = 48): void
     {
         $printer = new Printer($connector);
 
         try {
-            $this->formatAll($printer, $recipe);
+            $this->formatAll($printer, $recipe, $lineWidth);
         } finally {
             $printer->close();
         }
@@ -40,12 +51,12 @@ class ReceiptFormatterService
      * Print a single section for a recipe.
      * Creates and closes a Printer from the given connector.
      */
-    public function printSection(Recipe $recipe, string $section, PrintConnector $connector): void
+    public function printSection(Recipe $recipe, string $section, PrintConnector $connector, int $lineWidth = 48): void
     {
         $printer = new Printer($connector);
 
         try {
-            $this->formatSection($printer, $recipe, $section);
+            $this->formatSection($printer, $recipe, $section, $lineWidth);
         } finally {
             $printer->close();
         }
@@ -54,8 +65,9 @@ class ReceiptFormatterService
     /**
      * Format all three sections to the given Printer (does not close it).
      */
-    public function formatAll(Printer $printer, Recipe $recipe): void
+    public function formatAll(Printer $printer, Recipe $recipe, int $lineWidth = 48): void
     {
+        $this->lineWidth = $lineWidth;
         $this->renderShoppingList($printer, $recipe);
         $printer->cut(Printer::CUT_FULL, self::CUT_FEED_LINES);
 
@@ -69,8 +81,9 @@ class ReceiptFormatterService
     /**
      * Format a single section to the given Printer (does not close it).
      */
-    public function formatSection(Printer $printer, Recipe $recipe, string $section): void
+    public function formatSection(Printer $printer, Recipe $recipe, string $section, int $lineWidth = 48): void
     {
+        $this->lineWidth = $lineWidth;
         match ($section) {
             'shopping_list' => $this->renderShoppingList($printer, $recipe),
             'mise_en_place' => $this->renderMiseEnPlace($printer, $recipe),
@@ -187,14 +200,14 @@ class ReceiptFormatterService
         $printer->setTextSize(2, 2);
         $printer->setEmphasis(true);
 
-        $this->printWrapped($printer, $title, 0, (int) (self::LINE_WIDTH / 2));
+        $this->printWrapped($printer, $title, 0, (int) ($this->lineWidth / 2));
 
         $printer->setTextSize(1, 1);
         $printer->setEmphasis(false);
 
         if ($sourceUrl) {
             $url = preg_replace('#^https?://#', '', $sourceUrl);
-            $url = mb_substr($url, 0, self::LINE_WIDTH);
+            $url = mb_substr($url, 0, $this->lineWidth);
             $printer->text($url."\n");
         }
 
@@ -215,7 +228,7 @@ class ReceiptFormatterService
 
     private function printSeparator(Printer $printer, string $char): void
     {
-        $printer->text(str_repeat($char, self::LINE_WIDTH)."\n");
+        $printer->text(str_repeat($char, $this->lineWidth)."\n");
     }
 
     private function formatIngredientLine(string $quantity, string $name): string
@@ -242,8 +255,12 @@ class ReceiptFormatterService
         return $line;
     }
 
-    private function printWrapped(Printer $printer, string $text, int $indent = 0, int $maxWidth = self::LINE_WIDTH): void
+    private function printWrapped(Printer $printer, string $text, int $indent = 0, int $maxWidth = 0): void
     {
+        if ($maxWidth === 0) {
+            $maxWidth = $this->lineWidth;
+        }
+
         $available = $maxWidth - $indent;
         $words = explode(' ', $text);
         $current = '';
