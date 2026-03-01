@@ -1,6 +1,6 @@
 <script setup>
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,34 +18,24 @@ const props = defineProps({
 const page = usePage();
 const flashSuccess = computed(() => page.props.flash?.success);
 const flashError = computed(() => page.props.flash?.error);
-const createdPrinter = computed(() => page.props.flash?.created_printer);
 
 // Add Printer dialog
 const showAddDialog = ref(false);
-const showTokenDialog = ref(false);
-const tokenData = ref(null);
-const form = useForm({ name: '' });
+const form = useForm({
+    name: '',
+    ip_address: '',
+    port: 9100,
+    paper_width: 80,
+});
 
 function createPrinter() {
     form.post('/printers', {
         onSuccess: () => {
             form.reset();
             showAddDialog.value = false;
-            if (createdPrinter.value) {
-                tokenData.value = createdPrinter.value;
-                showTokenDialog.value = true;
-            }
         },
     });
 }
-
-// Watch for created_printer flash data on page load
-watch(createdPrinter, (val) => {
-    if (val) {
-        tokenData.value = val;
-        showTokenDialog.value = true;
-    }
-}, { immediate: true });
 
 // Expanded jobs tracking
 const expandedPrinters = ref({});
@@ -73,18 +63,8 @@ function testPrint(printer) {
 }
 
 function deletePrinter(printer) {
-    if (!confirm(`Delete printer "${printer.name}"? Any pending jobs for this printer will be orphaned.`)) return;
+    if (!confirm(`Delete printer "${printer.name}"?`)) return;
     router.delete(`/printers/${printer.id}`);
-}
-
-// Copy to clipboard
-const copied = ref(false);
-function copyToken() {
-    if (tokenData.value?.api_token) {
-        navigator.clipboard.writeText(tokenData.value.api_token);
-        copied.value = true;
-        setTimeout(() => copied.value = false, 2000);
-    }
 }
 
 // Status badge helpers
@@ -92,7 +72,6 @@ function statusColor(status) {
     switch (status) {
         case 'completed': return 'text-green-700 bg-green-50 border-green-200';
         case 'failed': return 'text-red-700 bg-red-50 border-red-200';
-        case 'sent': return 'text-blue-700 bg-blue-50 border-blue-200';
         default: return 'text-yellow-700 bg-yellow-50 border-yellow-200';
     }
 }
@@ -119,7 +98,7 @@ function statusColor(status) {
 
         <!-- Empty state -->
         <div v-if="printers.length === 0" class="text-center py-12 text-muted-foreground">
-            <p>No printers registered yet.</p>
+            <p>No printers configured yet.</p>
             <Button variant="link" class="mt-2" @click="showAddDialog = true">
                 Add your first printer
             </Button>
@@ -132,11 +111,6 @@ function statusColor(status) {
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
                             <CardTitle class="text-base">{{ printer.name }}</CardTitle>
-                            <span
-                                class="inline-block h-2.5 w-2.5 rounded-full"
-                                :class="printer.is_online ? 'bg-green-500' : 'bg-gray-300'"
-                                :title="printer.is_online ? 'Online' : 'Offline'"
-                            />
                             <span
                                 v-if="printer.is_default"
                                 class="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5"
@@ -160,7 +134,7 @@ function statusColor(status) {
                                 :disabled="testingPrint === printer.id"
                                 @click="testPrint(printer)"
                             >
-                                {{ testingPrint === printer.id ? 'Sending...' : 'Test Print' }}
+                                {{ testingPrint === printer.id ? 'Printing...' : 'Test Print' }}
                             </Button>
                             <Button
                                 variant="outline"
@@ -174,11 +148,9 @@ function statusColor(status) {
                     </div>
                 </CardHeader>
                 <CardContent>
-                    <p v-if="printer.last_seen_at" class="text-sm text-muted-foreground mb-3">
-                        Last seen: {{ new Date(printer.last_seen_at).toLocaleString() }}
-                    </p>
-                    <p v-else class="text-sm text-muted-foreground mb-3">
-                        Never connected
+                    <p class="text-sm text-muted-foreground mb-3">
+                        {{ printer.ip_address }}:{{ printer.port }}
+                        <span class="ml-2">{{ printer.paper_width }}mm paper</span>
                     </p>
 
                     <!-- Recent Jobs toggle -->
@@ -208,9 +180,6 @@ function statusColor(status) {
                                 </div>
                                 <div class="text-xs text-muted-foreground">
                                     {{ new Date(job.requested_at).toLocaleString() }}
-                                    <span v-if="job.completed_at">
-                                        &mdash; {{ new Date(job.completed_at).toLocaleString() }}
-                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -228,7 +197,7 @@ function statusColor(status) {
                 <DialogHeader>
                     <DialogTitle>Add Printer</DialogTitle>
                     <DialogDescription>
-                        Register a new print agent. You'll receive an API token to configure on your Raspberry Pi.
+                        Connect to a thermal printer on your local network.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -239,12 +208,52 @@ function statusColor(status) {
                             <Input
                                 id="printer-name"
                                 v-model="form.name"
-                                placeholder="e.g. Kitchen Pi"
+                                placeholder="e.g. Kitchen Printer"
                                 :class="{ 'border-red-500': form.errors.name }"
                             />
                             <p v-if="form.errors.name" class="text-sm text-red-600">
                                 {{ form.errors.name }}
                             </p>
+                        </div>
+
+                        <div class="space-y-2">
+                            <Label for="printer-ip">IP Address</Label>
+                            <Input
+                                id="printer-ip"
+                                v-model="form.ip_address"
+                                placeholder="e.g. 192.168.1.50"
+                                :class="{ 'border-red-500': form.errors.ip_address }"
+                            />
+                            <p v-if="form.errors.ip_address" class="text-sm text-red-600">
+                                {{ form.errors.ip_address }}
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="space-y-2">
+                                <Label for="printer-port">Port</Label>
+                                <Input
+                                    id="printer-port"
+                                    v-model.number="form.port"
+                                    type="number"
+                                    :class="{ 'border-red-500': form.errors.port }"
+                                />
+                                <p v-if="form.errors.port" class="text-sm text-red-600">
+                                    {{ form.errors.port }}
+                                </p>
+                            </div>
+
+                            <div class="space-y-2">
+                                <Label for="printer-paper">Paper Width</Label>
+                                <select
+                                    id="printer-paper"
+                                    v-model.number="form.paper_width"
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                >
+                                    <option :value="80">80mm (standard)</option>
+                                    <option :value="58">58mm (narrow)</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
 
@@ -253,49 +262,10 @@ function statusColor(status) {
                             Cancel
                         </Button>
                         <Button type="submit" :disabled="form.processing">
-                            {{ form.processing ? 'Creating...' : 'Create' }}
+                            {{ form.processing ? 'Adding...' : 'Add Printer' }}
                         </Button>
                     </DialogFooter>
                 </form>
-            </DialogContent>
-        </Dialog>
-
-        <!-- Token Display Dialog -->
-        <Dialog v-model:open="showTokenDialog">
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Printer Created</DialogTitle>
-                    <DialogDescription>
-                        Save this API token now. It won't be shown again.
-                    </DialogDescription>
-                </DialogHeader>
-
-                <div v-if="tokenData" class="space-y-4 py-4">
-                    <div class="space-y-2">
-                        <Label>Agent ID</Label>
-                        <p class="text-sm font-mono bg-muted rounded-md p-2">
-                            {{ tokenData.id }}
-                        </p>
-                    </div>
-
-                    <div class="space-y-2">
-                        <Label>API Token</Label>
-                        <div class="flex items-center gap-2">
-                            <p class="text-sm font-mono bg-muted rounded-md p-2 flex-1 break-all">
-                                {{ tokenData.api_token }}
-                            </p>
-                            <Button variant="outline" size="sm" @click="copyToken">
-                                {{ copied ? 'Copied!' : 'Copy' }}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
-
-                <DialogFooter>
-                    <Button @click="showTokenDialog = false">
-                        Done
-                    </Button>
-                </DialogFooter>
             </DialogContent>
         </Dialog>
     </AppLayout>
