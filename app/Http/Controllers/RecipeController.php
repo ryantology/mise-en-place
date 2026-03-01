@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\PrintJobCreated;
-use App\Models\PrintAgent;
+use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\ReceiptFormatterService;
 use App\Services\RecipeParserService;
 use App\Services\RecipeScraperService;
 use Illuminate\Http\Request;
@@ -116,24 +116,39 @@ class RecipeController extends Controller
         return back()->with('success', 'Recipe re-parsed successfully.');
     }
 
-    public function print(Recipe $recipe)
+    public function print(Recipe $recipe, ReceiptFormatterService $formatter)
     {
-        $agent = PrintAgent::where('is_default', true)->first()
-            ?? PrintAgent::first();
+        $printer = Printer::where('is_default', true)->first()
+            ?? Printer::first();
 
-        if (! $agent) {
-            return back()->with('error', 'No print agent registered. Create one with: php artisan make:print-agent');
+        if (! $printer) {
+            return back()->with('error', 'No printer configured. Add one in Printer settings.');
         }
 
         $printJob = $recipe->printJobs()->create([
-            'print_agent_id' => $agent->id,
-            'status' => 'pending',
+            'printer_id' => $printer->id,
+            'status' => 'failed',
             'section' => 'all',
             'requested_at' => now(),
         ]);
 
-        PrintJobCreated::dispatch($printJob);
+        try {
+            $lineWidth = ReceiptFormatterService::lineWidthForPaper($printer->paper_width);
+            $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
 
-        return back()->with('success', 'Print job queued.');
+            $printJob->update([
+                'status' => 'completed',
+                'completed_at' => now(),
+            ]);
+
+            return back()->with('success', 'Printed successfully.');
+        } catch (\Exception $e) {
+            $printJob->update([
+                'error_message' => $e->getMessage(),
+                'completed_at' => now(),
+            ]);
+
+            return back()->with('error', "Print failed: {$e->getMessage()}");
+        }
     }
 }
