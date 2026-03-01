@@ -77,4 +77,71 @@ class PrinterControllerTest extends TestCase
             ->where('printers.1.is_online', false)
         );
     }
+
+    public function test_create_printer(): void
+    {
+        $response = $this->post('/printers', ['name' => 'Kitchen Pi']);
+
+        $response->assertRedirect('/printers');
+        $this->assertDatabaseHas('print_agents', ['name' => 'Kitchen Pi']);
+    }
+
+    public function test_create_printer_returns_token(): void
+    {
+        $response = $this->post('/printers', ['name' => 'Kitchen Pi']);
+
+        $response->assertSessionHas('created_printer');
+        $printer = session('created_printer');
+        $this->assertNotEmpty($printer['api_token']);
+        $this->assertNotEmpty($printer['id']);
+    }
+
+    public function test_first_printer_is_default(): void
+    {
+        $this->post('/printers', ['name' => 'First']);
+
+        $this->assertDatabaseHas('print_agents', [
+            'name' => 'First',
+            'is_default' => true,
+        ]);
+    }
+
+    public function test_second_printer_is_not_default(): void
+    {
+        PrintAgent::create(['name' => 'First', 'is_default' => true]);
+
+        $this->post('/printers', ['name' => 'Second']);
+
+        $this->assertDatabaseHas('print_agents', [
+            'name' => 'Second',
+            'is_default' => false,
+        ]);
+    }
+
+    public function test_create_printer_requires_name(): void
+    {
+        $response = $this->post('/printers', ['name' => '']);
+
+        $response->assertSessionHasErrors('name');
+    }
+
+    public function test_delete_printer(): void
+    {
+        $agent = PrintAgent::create(['name' => 'Kitchen Pi']);
+
+        $response = $this->delete("/printers/{$agent->id}");
+
+        $response->assertRedirect('/printers');
+        $this->assertDatabaseMissing('print_agents', ['id' => $agent->id]);
+    }
+
+    public function test_cannot_delete_default_printer_if_only_one(): void
+    {
+        $agent = PrintAgent::create(['name' => 'Only Printer', 'is_default' => true]);
+
+        $response = $this->delete("/printers/{$agent->id}");
+
+        $response->assertRedirect('/printers');
+        $this->assertDatabaseMissing('print_agents', ['id' => $agent->id]);
+    }
 }
