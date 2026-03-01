@@ -247,6 +247,29 @@ class ReceiptFormatterServiceTest extends TestCase
         $this->assertStringContainsString('Main ingredients', $output);
     }
 
+    public function test_format_uses_default_line_width_of_48(): void
+    {
+        $recipe = $this->makeRecipe();
+        $output = $this->renderSection($recipe, 'shopping_list');
+
+        $this->assertStringContainsString(str_repeat('=', 48), $output);
+    }
+
+    public function test_format_supports_custom_line_width(): void
+    {
+        $recipe = $this->makeRecipe();
+        $connector = new DummyPrintConnector;
+        $printer = new Printer($connector);
+
+        $this->formatter->formatSection($printer, $recipe, 'shopping_list', 32);
+
+        $output = $connector->getData();
+        $printer->close();
+
+        $this->assertStringContainsString(str_repeat('=', 32), $output);
+        $this->assertStringNotContainsString(str_repeat('=', 48), $output);
+    }
+
     /**
      * Render all sections and return the raw ESC/POS output.
      */
