@@ -35,7 +35,7 @@ class MakePrintAgent extends Command
             ]
         );
         $this->newLine();
-        $this->warn('Save this API token — it will not be shown again.');
+        $this->info('Add this API token to the print agent .env file.');
 
         return Command::SUCCESS;
     }
