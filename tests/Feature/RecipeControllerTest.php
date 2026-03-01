@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\PrintAgent;
 use App\Models\Recipe;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -92,6 +93,7 @@ class RecipeControllerTest extends TestCase
 
     public function test_print_creates_pending_print_job(): void
     {
+        $agent = PrintAgent::create(['name' => 'Test Printer', 'is_default' => true]);
         $recipe = Recipe::create([
             'title' => 'Print Me',
             'source_url' => 'https://example.com',
@@ -103,9 +105,23 @@ class RecipeControllerTest extends TestCase
         $response->assertSessionHas('success', 'Print job queued.');
         $this->assertDatabaseHas('print_jobs', [
             'recipe_id' => $recipe->id,
+            'print_agent_id' => $agent->id,
             'status' => 'pending',
             'section' => 'all',
         ]);
+    }
+
+    public function test_print_fails_without_agent(): void
+    {
+        $recipe = Recipe::create([
+            'title' => 'No Printer',
+            'source_url' => 'https://example.com',
+        ]);
+
+        $response = $this->post("/recipes/{$recipe->id}/print");
+
+        $response->assertRedirect();
+        $response->assertSessionHas('error');
     }
 
     public function test_index_shows_recipes_in_list(): void

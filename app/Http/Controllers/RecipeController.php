@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\PrintJobCreated;
+use App\Models\PrintAgent;
 use App\Models\Recipe;
 use App\Services\RecipeParserService;
 use App\Services\RecipeScraperService;
@@ -116,11 +118,21 @@ class RecipeController extends Controller
 
     public function print(Recipe $recipe)
     {
-        $recipe->printJobs()->create([
+        $agent = PrintAgent::where('is_default', true)->first()
+            ?? PrintAgent::first();
+
+        if (! $agent) {
+            return back()->with('error', 'No print agent registered. Create one with: php artisan make:print-agent');
+        }
+
+        $printJob = $recipe->printJobs()->create([
+            'print_agent_id' => $agent->id,
             'status' => 'pending',
             'section' => 'all',
             'requested_at' => now(),
         ]);
+
+        PrintJobCreated::dispatch($printJob);
 
         return back()->with('success', 'Print job queued.');
     }

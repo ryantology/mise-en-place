@@ -12,6 +12,7 @@ class PrintAgent extends Model
         'name',
         'api_token',
         'status',
+        'is_default',
         'last_seen_at',
     ];
 
@@ -22,6 +23,7 @@ class PrintAgent extends Model
     protected function casts(): array
     {
         return [
+            'is_default' => 'boolean',
             'last_seen_at' => 'datetime',
         ];
     }
