@@ -3,8 +3,8 @@
 namespace App\Services;
 
 use Anthropic\Client as AnthropicClient;
-use Anthropic\Messages\ContentBlockParam;
 use Anthropic\Messages\MessageParam;
+use Anthropic\Messages\MessageParam\Role;
 use Anthropic\Messages\Model;
 
 class RecipeParserService
@@ -23,11 +23,12 @@ class RecipeParserService
         $message = $this->client->messages->create(
             maxTokens: 4096,
             messages: [
-                MessageParam::user([
-                    ContentBlockParam::text($this->buildUserPrompt($recipeText)),
-                ]),
+                MessageParam::with(
+                    content: $this->buildUserPrompt($recipeText),
+                    role: Role::USER,
+                ),
             ],
-            model: Model::CLAUDE_SONNET_4_5_20250514,
+            model: config('services.anthropic.model', 'claude-sonnet-4-5'),
             system: $this->buildSystemPrompt(),
             temperature: 0.2,
         );

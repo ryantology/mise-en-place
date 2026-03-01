@@ -112,11 +112,18 @@ public function store(Request $request, RecipeScraperService $scraper, RecipePar
 ### Anthropic SDK Usage
 ```php
 // Use the official anthropic-ai/sdk package
-$client = new \Anthropic\Client(apiKey: config('services.anthropic.api_key'));
+use Anthropic\Client as AnthropicClient;
+use Anthropic\Messages\MessageParam;
+use Anthropic\Messages\MessageParam\Role;
+use Anthropic\Messages\Model;
+
+$client = new AnthropicClient(apiKey: config('services.anthropic.api_key'));
 $message = $client->messages->create(
     maxTokens: 4096,
-    messages: [MessageParam::user([ContentBlockParam::text($prompt)])],
-    model: Model::CLAUDE_SONNET_4_5_20250514,
+    messages: [
+        MessageParam::with(content: $prompt, role: Role::USER),
+    ],
+    model: Model::CLAUDE_SONNET_4_5,
     system: $systemPrompt,
 );
 ```
