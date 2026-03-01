@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Recipe;
+use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
 use Mike42\Escpos\PrintConnectors\PrintConnector;
 use Mike42\Escpos\Printer;
 
@@ -31,6 +32,15 @@ class ReceiptFormatterService
         'spices' => 'SPICES',
         'other' => 'OTHER',
     ];
+
+    /**
+     * Open a network connection to a printer and print all three sections.
+     */
+    public function printToNetwork(Recipe $recipe, string $ipAddress, int $port, int $lineWidth = 48): void
+    {
+        $connector = new NetworkPrintConnector($ipAddress, $port);
+        $this->printAll($recipe, $connector, $lineWidth);
+    }
 
     /**
      * Print all three sections for a recipe, each followed by an auto-cut.
