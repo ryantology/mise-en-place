@@ -5,7 +5,6 @@ namespace App\Services;
 use Anthropic\Client as AnthropicClient;
 use Anthropic\Messages\MessageParam;
 use Anthropic\Messages\MessageParam\Role;
-use Anthropic\Messages\Model;
 
 class RecipeParserService
 {
@@ -120,7 +119,7 @@ PROMPT;
 
         if (json_last_error() !== JSON_ERROR_NONE) {
             throw new \RuntimeException(
-                'Failed to parse Claude response as JSON: ' . json_last_error_msg()
+                'Failed to parse Claude response as JSON: '.json_last_error_msg()
             );
         }
 

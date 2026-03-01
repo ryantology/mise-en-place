@@ -20,7 +20,7 @@ class PrintJobCreated implements ShouldBroadcast
 
     public function broadcastOn(): Channel
     {
-        return new PrivateChannel('agent.' . $this->printJob->print_agent_id);
+        return new PrivateChannel('agent.'.$this->printJob->print_agent_id);
     }
 
     public function broadcastWith(): array

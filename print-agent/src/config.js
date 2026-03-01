@@ -14,6 +14,7 @@ export const config = {
   wsHost: process.env.CLOUD_WS_HOST,
   wsPort: parseInt(process.env.CLOUD_WS_PORT, 10),
   wsKey: process.env.CLOUD_WS_KEY,
+  wsTls: process.env.CLOUD_WS_TLS === 'true',
   apiToken: process.env.API_TOKEN,
   agentId: parseInt(process.env.AGENT_ID, 10),
   printerIp: process.env.PRINTER_IP,

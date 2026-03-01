@@ -8,6 +8,11 @@ use Illuminate\Http\Request;
 
 class PrintAgentApiController extends Controller
 {
+    private const ALLOWED_TRANSITIONS = [
+        'pending' => ['sent'],
+        'sent' => ['completed', 'failed'],
+    ];
+
     public function updateJob(Request $request, PrintJob $printJob): JsonResponse
     {
         $agent = $request->attributes->get('print_agent');
@@ -20,6 +25,14 @@ class PrintAgentApiController extends Controller
             'status' => 'required|in:sent,completed,failed',
             'error_message' => 'nullable|string|max:1000',
         ]);
+
+        $allowed = self::ALLOWED_TRANSITIONS[$printJob->status] ?? [];
+
+        if (! in_array($validated['status'], $allowed)) {
+            return response()->json([
+                'error' => "Cannot transition from {$printJob->status} to {$validated['status']}",
+            ], 409);
+        }
 
         $updateData = [
             'status' => $validated['status'],

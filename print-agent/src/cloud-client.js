@@ -37,8 +37,8 @@ export function connectWebSocket(onJob) {
     wsHost: config.wsHost,
     wsPort: config.wsPort,
     wssPort: config.wsPort,
-    forceTLS: false,
-    enabledTransports: ['ws'],
+    forceTLS: config.wsTls,
+    enabledTransports: [config.wsTls ? 'wss' : 'ws'],
     disabledTransports: ['sockjs'],
     authEndpoint: `${config.cloudApiUrl}/broadcasting/auth`,
     auth: {

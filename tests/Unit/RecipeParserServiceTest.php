@@ -9,7 +9,7 @@ class RecipeParserServiceTest extends TestCase
 {
     public function test_parses_valid_json_response(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'parseResponse');
 
         $result = $method->invoke($service, json_encode($this->sampleParsedRecipe()));
@@ -25,10 +25,10 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_strips_markdown_code_fences_from_response(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'parseResponse');
 
-        $wrappedJson = "```json\n" . json_encode($this->sampleParsedRecipe()) . "\n```";
+        $wrappedJson = "```json\n".json_encode($this->sampleParsedRecipe())."\n```";
         $result = $method->invoke($service, $wrappedJson);
 
         $this->assertEquals('Test Recipe', $result['title']);
@@ -36,10 +36,10 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_strips_plain_code_fences_from_response(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'parseResponse');
 
-        $wrappedJson = "```\n" . json_encode($this->sampleParsedRecipe()) . "\n```";
+        $wrappedJson = "```\n".json_encode($this->sampleParsedRecipe())."\n```";
         $result = $method->invoke($service, $wrappedJson);
 
         $this->assertEquals('Test Recipe', $result['title']);
@@ -47,7 +47,7 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_throws_on_invalid_json_response(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'parseResponse');
 
         $this->expectException(\RuntimeException::class);
@@ -58,7 +58,7 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_handles_missing_fields_gracefully(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'parseResponse');
 
         $result = $method->invoke($service, json_encode(['title' => 'Minimal']));
@@ -74,7 +74,7 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_defaults_title_when_missing(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'parseResponse');
 
         $result = $method->invoke($service, json_encode(['shopping_list' => []]));
@@ -84,7 +84,7 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_system_prompt_contains_key_instructions(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'buildSystemPrompt');
 
         $prompt = $method->invoke($service);
@@ -110,7 +110,7 @@ class RecipeParserServiceTest extends TestCase
 
     public function test_user_prompt_includes_recipe_text(): void
     {
-        $service = new RecipeParserService();
+        $service = new RecipeParserService;
         $method = new \ReflectionMethod($service, 'buildUserPrompt');
 
         $result = $method->invoke($service, 'My special recipe content');

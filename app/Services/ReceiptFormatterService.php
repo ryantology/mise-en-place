@@ -3,12 +3,13 @@
 namespace App\Services;
 
 use App\Models\Recipe;
-use Mike42\Escpos\Printer;
 use Mike42\Escpos\PrintConnectors\PrintConnector;
+use Mike42\Escpos\Printer;
 
 class ReceiptFormatterService
 {
     private const LINE_WIDTH = 48; // Font A on 80mm paper
+
     private const CUT_FEED_LINES = 3;
 
     private const SECTION_LABELS = [
@@ -97,14 +98,14 @@ class ReceiptFormatterService
 
             $label = self::SECTION_LABELS[$category] ?? strtoupper($category);
             $printer->setEmphasis(true);
-            $printer->text($label . "\n");
+            $printer->text($label."\n");
             $printer->setEmphasis(false);
 
             foreach ($items as $item) {
                 $quantity = $item['quantity'] ?? '';
                 $name = $item['item'] ?? '';
                 $line = $this->formatIngredientLine($quantity, $name);
-                $printer->text($line . "\n");
+                $printer->text($line."\n");
             }
         }
 
@@ -124,9 +125,9 @@ class ReceiptFormatterService
             $printer->feed(1);
             $this->printSeparator($printer, '-');
 
-            $stepLabel = 'STEP ' . ($group['step'] ?? '?');
+            $stepLabel = 'STEP '.($group['step'] ?? '?');
             if (! empty($group['label'])) {
-                $stepLabel .= ' - ' . $group['label'];
+                $stepLabel .= ' - '.$group['label'];
             }
             $printer->setEmphasis(true);
             $this->printWrapped($printer, $stepLabel);
@@ -135,7 +136,7 @@ class ReceiptFormatterService
             // Dry ingredients first
             foreach ($group['dry'] ?? [] as $item) {
                 $line = $this->formatMiseLine($item);
-                $printer->text($line . "\n");
+                $printer->text($line."\n");
             }
 
             // Visual separator between dry and wet if both present
@@ -146,7 +147,7 @@ class ReceiptFormatterService
             // Wet ingredients
             foreach ($group['wet'] ?? [] as $item) {
                 $line = $this->formatMiseLine($item);
-                $printer->text($line . "\n");
+                $printer->text($line."\n");
             }
         }
 
@@ -169,7 +170,7 @@ class ReceiptFormatterService
             $instruction = $step['instruction'] ?? '';
 
             $printer->setEmphasis(true);
-            $printer->text($stepNum . ".\n");
+            $printer->text($stepNum.".\n");
             $printer->setEmphasis(false);
 
             $this->printWrapped($printer, $instruction, 3);
@@ -194,7 +195,7 @@ class ReceiptFormatterService
         if ($sourceUrl) {
             $url = preg_replace('#^https?://#', '', $sourceUrl);
             $url = mb_substr($url, 0, self::LINE_WIDTH);
-            $printer->text($url . "\n");
+            $printer->text($url."\n");
         }
 
         $printer->setJustification(Printer::JUSTIFY_LEFT);
@@ -206,7 +207,7 @@ class ReceiptFormatterService
         $this->printSeparator($printer, '=');
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->setEmphasis(true);
-        $printer->text($title . "\n");
+        $printer->text($title."\n");
         $printer->setEmphasis(false);
         $printer->setJustification(Printer::JUSTIFY_LEFT);
         $this->printSeparator($printer, '=');
@@ -214,7 +215,7 @@ class ReceiptFormatterService
 
     private function printSeparator(Printer $printer, string $char): void
     {
-        $printer->text(str_repeat($char, self::LINE_WIDTH) . "\n");
+        $printer->text(str_repeat($char, self::LINE_WIDTH)."\n");
     }
 
     private function formatIngredientLine(string $quantity, string $name): string
@@ -249,16 +250,16 @@ class ReceiptFormatterService
         $prefix = str_repeat(' ', $indent);
 
         foreach ($words as $word) {
-            if ($current !== '' && mb_strlen($current . ' ' . $word) > $available) {
-                $printer->text($prefix . $current . "\n");
+            if ($current !== '' && mb_strlen($current.' '.$word) > $available) {
+                $printer->text($prefix.$current."\n");
                 $current = $word;
             } else {
-                $current = $current !== '' ? $current . ' ' . $word : $word;
+                $current = $current !== '' ? $current.' '.$word : $word;
             }
         }
 
         if ($current !== '') {
-            $printer->text($prefix . $current . "\n");
+            $printer->text($prefix.$current."\n");
         }
     }
 }

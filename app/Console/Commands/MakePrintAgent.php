@@ -23,7 +23,7 @@ class MakePrintAgent extends Command
             'is_default' => $isDefault,
         ]);
 
-        $this->info("Print agent created successfully.");
+        $this->info('Print agent created successfully.');
         $this->newLine();
         $this->table(
             ['Field', 'Value'],
@@ -35,7 +35,7 @@ class MakePrintAgent extends Command
             ]
         );
         $this->newLine();
-        $this->warn("Save this API token — it will not be shown again.");
+        $this->warn('Save this API token — it will not be shown again.');
 
         return Command::SUCCESS;
     }
