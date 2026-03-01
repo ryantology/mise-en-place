@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\PrintAgent;
+use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\ReceiptFormatterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -91,9 +92,17 @@ class RecipeControllerTest extends TestCase
         $response->assertSessionHas('error', 'No raw text available to re-parse.');
     }
 
-    public function test_print_creates_pending_print_job(): void
+    public function test_print_sends_to_default_printer(): void
     {
-        $agent = PrintAgent::create(['name' => 'Test Printer', 'is_default' => true]);
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('printToNetwork')->once();
+        });
+
+        $printer = Printer::create([
+            'name' => 'Test Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
         $recipe = Recipe::create([
             'title' => 'Print Me',
             'source_url' => 'https://example.com',
@@ -102,16 +111,16 @@ class RecipeControllerTest extends TestCase
         $response = $this->post("/recipes/{$recipe->id}/print");
 
         $response->assertRedirect();
-        $response->assertSessionHas('success', 'Print job queued.');
+        $response->assertSessionHas('success');
         $this->assertDatabaseHas('print_jobs', [
             'recipe_id' => $recipe->id,
-            'print_agent_id' => $agent->id,
-            'status' => 'pending',
+            'printer_id' => $printer->id,
+            'status' => 'completed',
             'section' => 'all',
         ]);
     }
 
-    public function test_print_fails_without_agent(): void
+    public function test_print_fails_without_printer(): void
     {
         $recipe = Recipe::create([
             'title' => 'No Printer',
@@ -122,6 +131,34 @@ class RecipeControllerTest extends TestCase
 
         $response->assertRedirect();
         $response->assertSessionHas('error');
+    }
+
+    public function test_print_records_failure_on_error(): void
+    {
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('printToNetwork')
+                ->once()
+                ->andThrow(new \Exception('Connection refused'));
+        });
+
+        Printer::create([
+            'name' => 'Test Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
+        $recipe = Recipe::create([
+            'title' => 'Print Me',
+            'source_url' => 'https://example.com',
+        ]);
+
+        $response = $this->post("/recipes/{$recipe->id}/print");
+
+        $response->assertRedirect();
+        $response->assertSessionHas('error');
+        $this->assertDatabaseHas('print_jobs', [
+            'recipe_id' => $recipe->id,
+            'status' => 'failed',
+        ]);
     }
 
     public function test_index_shows_recipes_in_list(): void
