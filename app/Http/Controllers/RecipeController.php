@@ -15,7 +15,9 @@ class RecipeController extends Controller
     public function index(): Response
     {
         return Inertia::render('Recipes/Index', [
-            'recipes' => Recipe::latest()->get(),
+            'recipes' => Recipe::select('id', 'title', 'source_url', 'created_at')
+                ->latest()
+                ->get(),
         ]);
     }
 
@@ -67,7 +69,16 @@ class RecipeController extends Controller
     public function show(Recipe $recipe): Response
     {
         return Inertia::render('Recipes/Show', [
-            'recipe' => $recipe,
+            'recipe' => $recipe->only([
+                'id',
+                'title',
+                'source_url',
+                'parsed_data',
+                'shopping_list',
+                'mise_en_place',
+                'cooking_steps',
+                'created_at',
+            ]),
         ]);
     }
 
