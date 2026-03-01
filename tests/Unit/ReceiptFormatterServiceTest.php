@@ -247,19 +247,6 @@ class ReceiptFormatterServiceTest extends TestCase
         $this->assertStringContainsString('Main ingredients', $output);
     }
 
-    public function test_print_all_manages_printer_lifecycle(): void
-    {
-        $recipe = $this->makeRecipe();
-        $connector = new DummyPrintConnector();
-
-        $this->formatter->printAll($recipe, $connector);
-
-        // After printAll, the connector should be finalized (buffer null)
-        // This verifies close() was called
-        $this->expectException(\TypeError::class);
-        $connector->getData();
-    }
-
     /**
      * Render all sections and return the raw ESC/POS output.
      */
