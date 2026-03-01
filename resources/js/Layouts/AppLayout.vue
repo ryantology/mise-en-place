@@ -18,6 +18,12 @@ import { Link } from '@inertiajs/vue3';
                             Recipes
                         </Link>
                         <Link
+                            href="/printers"
+                            class="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                            Printers
+                        </Link>
+                        <Link
                             href="/recipes/create"
                             class="text-sm text-muted-foreground hover:text-foreground transition-colors"
                         >
