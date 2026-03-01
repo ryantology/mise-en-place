@@ -4,8 +4,8 @@ namespace Tests\Unit;
 
 use App\Models\Recipe;
 use App\Services\ReceiptFormatterService;
-use Mike42\Escpos\Printer;
 use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
+use Mike42\Escpos\Printer;
 use Tests\TestCase;
 
 class ReceiptFormatterServiceTest extends TestCase
@@ -15,7 +15,7 @@ class ReceiptFormatterServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->formatter = new ReceiptFormatterService();
+        $this->formatter = new ReceiptFormatterService;
     }
 
     public function test_format_all_generates_three_sections_with_cuts(): void
@@ -182,7 +182,7 @@ class ReceiptFormatterServiceTest extends TestCase
     public function test_invalid_section_throws_exception(): void
     {
         $recipe = $this->makeRecipe();
-        $connector = new DummyPrintConnector();
+        $connector = new DummyPrintConnector;
         $printer = new Printer($connector);
 
         try {
@@ -252,7 +252,7 @@ class ReceiptFormatterServiceTest extends TestCase
      */
     private function renderAll(Recipe $recipe): string
     {
-        $connector = new DummyPrintConnector();
+        $connector = new DummyPrintConnector;
         $printer = new Printer($connector);
 
         $this->formatter->formatAll($printer, $recipe);
@@ -268,7 +268,7 @@ class ReceiptFormatterServiceTest extends TestCase
      */
     private function renderSection(Recipe $recipe, string $section): string
     {
-        $connector = new DummyPrintConnector();
+        $connector = new DummyPrintConnector;
         $printer = new Printer($connector);
 
         $this->formatter->formatSection($printer, $recipe, $section);
@@ -311,7 +311,7 @@ class ReceiptFormatterServiceTest extends TestCase
 
         $attributes = array_merge($defaults, $overrides);
 
-        $recipe = new Recipe();
+        $recipe = new Recipe;
         $recipe->forceFill($attributes);
 
         return $recipe;

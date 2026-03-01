@@ -12,7 +12,7 @@ class RecipeScraperServiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->scraper = new RecipeScraperService();
+        $this->scraper = new RecipeScraperService;
     }
 
     public function test_extracts_json_ld_recipe_from_html(): void
@@ -36,7 +36,7 @@ class RecipeScraperServiceTest extends TestCase
             ],
         ]);
 
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
 
         $method = new \ReflectionMethod($scraper, 'extractJsonLd');
@@ -65,7 +65,7 @@ class RecipeScraperServiceTest extends TestCase
             ],
         ]);
 
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
 
         $method = new \ReflectionMethod($scraper, 'extractJsonLd');
@@ -79,7 +79,7 @@ class RecipeScraperServiceTest extends TestCase
     {
         $html = '<html><head><script type="application/ld+json">{"@type":"WebPage","name":"Not a recipe"}</script></head><body></body></html>';
 
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
 
         $method = new \ReflectionMethod($scraper, 'extractJsonLd');
@@ -92,7 +92,7 @@ class RecipeScraperServiceTest extends TestCase
     {
         $html = '<html><head><meta property="og:title" content="OG Title" /><title>Page Title</title></head><body><h1>H1 Title</h1></body></html>';
 
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
 
         $method = new \ReflectionMethod($scraper, 'extractTitle');
@@ -105,7 +105,7 @@ class RecipeScraperServiceTest extends TestCase
     {
         $html = '<html><head><title>Page Title</title></head><body><h1>H1 Title</h1></body></html>';
 
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
 
         $method = new \ReflectionMethod($scraper, 'extractTitle');
@@ -116,7 +116,7 @@ class RecipeScraperServiceTest extends TestCase
 
     public function test_formats_iso_duration(): void
     {
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $method = new \ReflectionMethod($scraper, 'formatDuration');
 
         $this->assertEquals('1h 30m', $method->invoke($scraper, 'PT1H30M'));
@@ -138,7 +138,7 @@ class RecipeScraperServiceTest extends TestCase
             ],
         ]);
 
-        $scraper = new RecipeScraperService();
+        $scraper = new RecipeScraperService;
         $crawler = new \Symfony\Component\DomCrawler\Crawler($html);
 
         $method = new \ReflectionMethod($scraper, 'extractJsonLd');

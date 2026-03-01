@@ -43,7 +43,7 @@ class RecipeScraperService
 
         foreach ($scripts as $script) {
             $json = json_decode($script->textContent, true);
-            if (!$json) {
+            if (! $json) {
                 continue;
             }
 
@@ -129,10 +129,10 @@ class RecipeScraperService
         }
 
         $instructions = $this->extractInstructions($recipe);
-        if (!empty($instructions)) {
+        if (! empty($instructions)) {
             $parts[] = "\nInstructions:";
             foreach ($instructions as $i => $step) {
-                $parts[] = ($i + 1) . ". {$step}";
+                $parts[] = ($i + 1).". {$step}";
             }
         }
 
@@ -229,7 +229,7 @@ class RecipeScraperService
         }
 
         // Convert ISO 8601 duration (PT1H30M) to readable format
-        if (!str_starts_with($duration, 'PT')) {
+        if (! str_starts_with($duration, 'PT')) {
             return $duration;
         }
 

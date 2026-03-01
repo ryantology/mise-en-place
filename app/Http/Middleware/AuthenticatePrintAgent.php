@@ -24,6 +24,7 @@ class AuthenticatePrintAgent
         }
 
         $request->attributes->set('print_agent', $agent);
+        $request->setUserResolver(fn () => $agent);
 
         return $next($request);
     }

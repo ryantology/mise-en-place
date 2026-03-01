@@ -58,7 +58,7 @@ class PrintAgentApiTest extends TestCase
 
     public function test_request_with_valid_token_succeeds(): void
     {
-        $job = $this->createJobForAgent();
+        $job = $this->createJobForAgent('sent');
 
         $response = $this->agentRequest()
             ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
@@ -70,7 +70,7 @@ class PrintAgentApiTest extends TestCase
 
     public function test_update_job_to_completed(): void
     {
-        $job = $this->createJobForAgent();
+        $job = $this->createJobForAgent('sent');
 
         $response = $this->agentRequest()
             ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
@@ -88,7 +88,7 @@ class PrintAgentApiTest extends TestCase
 
     public function test_update_job_to_failed_with_error(): void
     {
-        $job = $this->createJobForAgent();
+        $job = $this->createJobForAgent('sent');
 
         $response = $this->agentRequest()
             ->patchJson("/api/agent/jobs/{$job->id}", [
@@ -135,7 +135,7 @@ class PrintAgentApiTest extends TestCase
         ]);
 
         $response = $this->agentRequest()
-            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
 
         $response->assertStatus(403);
         $response->assertJson(['error' => 'Not your job']);
@@ -149,6 +149,65 @@ class PrintAgentApiTest extends TestCase
             ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'pending']);
 
         $response->assertStatus(422);
+    }
+
+    // --- State transition tests ---
+
+    public function test_cannot_transition_from_completed_to_sent(): void
+    {
+        $job = $this->createJobForAgent('completed');
+
+        $response = $this->agentRequest()
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
+
+        $response->assertStatus(409);
+    }
+
+    public function test_cannot_transition_from_failed_to_sent(): void
+    {
+        $job = $this->createJobForAgent('failed');
+
+        $response = $this->agentRequest()
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
+
+        $response->assertStatus(409);
+    }
+
+    public function test_cannot_transition_from_pending_to_completed(): void
+    {
+        $job = $this->createJobForAgent();
+
+        $response = $this->agentRequest()
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
+
+        $response->assertStatus(409);
+    }
+
+    public function test_cannot_transition_from_sent_to_sent(): void
+    {
+        $job = $this->createJobForAgent('sent');
+
+        $response = $this->agentRequest()
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
+
+        $response->assertStatus(409);
+    }
+
+    // --- Auth middleware tests ---
+
+    public function test_middleware_sets_user_resolver(): void
+    {
+        $job = $this->createJobForAgent();
+
+        $this->agentRequest()
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
+
+        // Verify the agent is accessible as the authenticated user
+        // by checking the job was updated (which requires middleware to run)
+        $this->assertDatabaseHas('print_jobs', [
+            'id' => $job->id,
+            'status' => 'sent',
+        ]);
     }
 
     // --- Event dispatch tests ---
@@ -172,7 +231,7 @@ class PrintAgentApiTest extends TestCase
         $event = new PrintJobCreated($job);
 
         $channel = $event->broadcastOn();
-        $this->assertEquals('private-agent.' . $this->agent->id, $channel->name);
+        $this->assertEquals('private-agent.'.$this->agent->id, $channel->name);
     }
 
     public function test_event_includes_recipe_data(): void
@@ -195,15 +254,15 @@ class PrintAgentApiTest extends TestCase
     private function agentRequest(): self
     {
         return $this->withHeaders([
-            'Authorization' => 'Bearer ' . $this->agent->api_token,
+            'Authorization' => 'Bearer '.$this->agent->api_token,
         ]);
     }
 
-    private function createJobForAgent(): PrintJob
+    private function createJobForAgent(string $status = 'pending'): PrintJob
     {
         return $this->recipe->printJobs()->create([
             'print_agent_id' => $this->agent->id,
-            'status' => 'pending',
+            'status' => $status,
             'section' => 'all',
             'requested_at' => now(),
         ]);

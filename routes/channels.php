@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\PrintAgent;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Broadcast;
 
 /*
@@ -15,13 +14,7 @@ use Illuminate\Support\Facades\Broadcast;
 |
 */
 
-Broadcast::channel('agent.{agentId}', function ($user, $agentId, Request $request) {
-    // The print agent is attached to the request by AuthenticatePrintAgent middleware
-    $agent = $request->attributes->get('print_agent');
-
-    if ($agent && $agent->id === (int) $agentId) {
-        return true;
-    }
-
-    return false;
+Broadcast::channel('agent.{agentId}', function ($user, $agentId) {
+    // $user is the PrintAgent, set via setUserResolver in AuthenticatePrintAgent middleware
+    return $user instanceof PrintAgent && $user->id === (int) $agentId;
 });
