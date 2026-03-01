@@ -45,6 +45,13 @@ class PrintAgentApiController extends Controller
 
         $printJob->update($updateData);
 
+        if (in_array($validated['status'], ['completed', 'failed'])) {
+            $recipe = $printJob->recipe;
+            if ($recipe && $recipe->source_url === 'mise-en-place://test-print') {
+                $recipe->delete();
+            }
+        }
+
         return response()->json(['status' => 'ok']);
     }
 }

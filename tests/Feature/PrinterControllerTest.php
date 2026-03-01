@@ -173,7 +173,62 @@ class PrinterControllerTest extends TestCase
             'status' => 'pending',
             'section' => 'all',
         ]);
+        $this->assertDatabaseHas('recipes', [
+            'source_url' => 'mise-en-place://test-print',
+        ]);
 
         Event::assertDispatched(PrintJobCreated::class);
+    }
+
+    public function test_test_print_recipe_deleted_after_job_completes(): void
+    {
+        Event::fake([PrintJobCreated::class]);
+
+        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
+        $this->post("/printers/{$agent->id}/test-print");
+
+        $job = $agent->printJobs()->first();
+        $recipeId = $job->recipe_id;
+
+        // Agent reports sent
+        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
+
+        // Recipe still exists while in progress
+        $this->assertDatabaseHas('recipes', ['id' => $recipeId]);
+
+        // Agent reports completed
+        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
+
+        // Test recipe cleaned up
+        $this->assertDatabaseMissing('recipes', ['id' => $recipeId]);
+    }
+
+    public function test_real_recipe_not_deleted_after_job_completes(): void
+    {
+        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
+        $recipe = Recipe::create([
+            'title' => 'Real Recipe',
+            'source_url' => 'https://example.com/recipe',
+            'shopping_list' => [],
+            'mise_en_place' => [],
+            'cooking_steps' => [],
+        ]);
+        $job = $recipe->printJobs()->create([
+            'print_agent_id' => $agent->id,
+            'status' => 'pending',
+            'section' => 'all',
+            'requested_at' => now(),
+        ]);
+
+        // Transition to sent, then completed
+        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
+        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
+            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
+
+        // Real recipe NOT deleted
+        $this->assertDatabaseHas('recipes', ['id' => $recipe->id]);
     }
 }

@@ -83,7 +83,7 @@ class PrinterController extends Controller
     {
         $recipe = Recipe::create([
             'title' => 'Test Print',
-            'source_url' => 'https://example.com/test',
+            'source_url' => 'mise-en-place://test-print',
             'shopping_list' => [
                 'produce' => [
                     ['item' => 'Lemons', 'quantity' => '2'],
