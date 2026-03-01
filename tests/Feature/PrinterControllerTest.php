@@ -2,11 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Events\PrintJobCreated;
-use App\Models\PrintAgent;
+use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\ReceiptFormatterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class PrinterControllerTest extends TestCase
@@ -21,23 +20,34 @@ class PrinterControllerTest extends TestCase
         $response->assertInertia(fn ($page) => $page->component('Printers/Index'));
     }
 
-    public function test_printers_page_shows_agents(): void
+    public function test_printers_page_shows_printers(): void
     {
-        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
+        Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'port' => 9100,
+            'is_default' => true,
+        ]);
 
         $response = $this->get('/printers');
 
         $response->assertInertia(fn ($page) => $page
             ->component('Printers/Index')
             ->has('printers', 1)
-            ->where('printers.0.name', 'Kitchen Pi')
+            ->where('printers.0.name', 'Kitchen Printer')
+            ->where('printers.0.ip_address', '192.168.1.50')
+            ->where('printers.0.port', 9100)
             ->where('printers.0.is_default', true)
         );
     }
 
     public function test_printers_page_includes_recent_jobs(): void
     {
-        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
         $recipe = Recipe::create([
             'title' => 'Test Recipe',
             'source_url' => 'https://example.com',
@@ -45,7 +55,7 @@ class PrinterControllerTest extends TestCase
             'mise_en_place' => [],
             'cooking_steps' => [],
         ]);
-        $agent->printJobs()->create([
+        $printer->printJobs()->create([
             'recipe_id' => $recipe->id,
             'status' => 'completed',
             'section' => 'all',
@@ -60,49 +70,30 @@ class PrinterControllerTest extends TestCase
         );
     }
 
-    public function test_printers_page_shows_online_status(): void
-    {
-        PrintAgent::create([
-            'name' => 'Online Pi',
-            'is_default' => true,
-            'last_seen_at' => now(),
-        ]);
-        PrintAgent::create([
-            'name' => 'Offline Pi',
-            'last_seen_at' => now()->subMinutes(5),
-        ]);
-
-        $response = $this->get('/printers');
-
-        $response->assertInertia(fn ($page) => $page
-            ->where('printers.0.is_online', true)
-            ->where('printers.1.is_online', false)
-        );
-    }
-
     public function test_create_printer(): void
     {
-        $response = $this->post('/printers', ['name' => 'Kitchen Pi']);
+        $response = $this->post('/printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'port' => 9100,
+        ]);
 
         $response->assertRedirect('/printers');
-        $this->assertDatabaseHas('print_agents', ['name' => 'Kitchen Pi']);
-    }
-
-    public function test_create_printer_returns_token(): void
-    {
-        $response = $this->post('/printers', ['name' => 'Kitchen Pi']);
-
-        $response->assertSessionHas('created_printer');
-        $printer = session('created_printer');
-        $this->assertNotEmpty($printer['api_token']);
-        $this->assertNotEmpty($printer['id']);
+        $this->assertDatabaseHas('printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'port' => 9100,
+        ]);
     }
 
     public function test_first_printer_is_default(): void
     {
-        $this->post('/printers', ['name' => 'First']);
+        $this->post('/printers', [
+            'name' => 'First',
+            'ip_address' => '192.168.1.50',
+        ]);
 
-        $this->assertDatabaseHas('print_agents', [
+        $this->assertDatabaseHas('printers', [
             'name' => 'First',
             'is_default' => true,
         ]);
@@ -110,11 +101,18 @@ class PrinterControllerTest extends TestCase
 
     public function test_second_printer_is_not_default(): void
     {
-        PrintAgent::create(['name' => 'First', 'is_default' => true]);
+        Printer::create([
+            'name' => 'First',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
 
-        $this->post('/printers', ['name' => 'Second']);
+        $this->post('/printers', [
+            'name' => 'Second',
+            'ip_address' => '192.168.1.51',
+        ]);
 
-        $this->assertDatabaseHas('print_agents', [
+        $this->assertDatabaseHas('printers', [
             'name' => 'Second',
             'is_default' => false,
         ]);
@@ -122,113 +120,156 @@ class PrinterControllerTest extends TestCase
 
     public function test_create_printer_requires_name(): void
     {
-        $response = $this->post('/printers', ['name' => '']);
+        $response = $this->post('/printers', [
+            'name' => '',
+            'ip_address' => '192.168.1.50',
+        ]);
 
         $response->assertSessionHasErrors('name');
     }
 
+    public function test_create_printer_requires_ip_address(): void
+    {
+        $response = $this->post('/printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => '',
+        ]);
+
+        $response->assertSessionHasErrors('ip_address');
+    }
+
+    public function test_create_printer_validates_port_is_numeric(): void
+    {
+        $response = $this->post('/printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'port' => 'abc',
+        ]);
+
+        $response->assertSessionHasErrors('port');
+    }
+
+    public function test_create_printer_defaults_port_to_9100(): void
+    {
+        $this->post('/printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+        ]);
+
+        $this->assertDatabaseHas('printers', [
+            'name' => 'Kitchen Printer',
+            'port' => 9100,
+        ]);
+    }
+
+    public function test_create_printer_validates_paper_width(): void
+    {
+        $response = $this->post('/printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'paper_width' => 60,
+        ]);
+
+        $response->assertSessionHasErrors('paper_width');
+    }
+
     public function test_delete_printer(): void
     {
-        $agent = PrintAgent::create(['name' => 'Kitchen Pi']);
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+        ]);
 
-        $response = $this->delete("/printers/{$agent->id}");
+        $response = $this->delete("/printers/{$printer->id}");
 
         $response->assertRedirect('/printers');
-        $this->assertDatabaseMissing('print_agents', ['id' => $agent->id]);
+        $this->assertDatabaseMissing('printers', ['id' => $printer->id]);
     }
 
     public function test_can_delete_default_printer_even_if_only_one(): void
     {
-        $agent = PrintAgent::create(['name' => 'Only Printer', 'is_default' => true]);
+        $printer = Printer::create([
+            'name' => 'Only Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
 
-        $response = $this->delete("/printers/{$agent->id}");
+        $response = $this->delete("/printers/{$printer->id}");
 
         $response->assertRedirect('/printers');
-        $this->assertDatabaseMissing('print_agents', ['id' => $agent->id]);
+        $this->assertDatabaseMissing('printers', ['id' => $printer->id]);
     }
 
     public function test_set_default_printer(): void
     {
-        $first = PrintAgent::create(['name' => 'First', 'is_default' => true]);
-        $second = PrintAgent::create(['name' => 'Second', 'is_default' => false]);
+        $first = Printer::create(['name' => 'First', 'ip_address' => '192.168.1.50', 'is_default' => true]);
+        $second = Printer::create(['name' => 'Second', 'ip_address' => '192.168.1.51', 'is_default' => false]);
 
         $response = $this->patch("/printers/{$second->id}/default");
 
         $response->assertRedirect('/printers');
-        $this->assertDatabaseHas('print_agents', ['id' => $second->id, 'is_default' => true]);
-        $this->assertDatabaseHas('print_agents', ['id' => $first->id, 'is_default' => false]);
+        $this->assertDatabaseHas('printers', ['id' => $second->id, 'is_default' => true]);
+        $this->assertDatabaseHas('printers', ['id' => $first->id, 'is_default' => false]);
     }
 
-    public function test_test_print_creates_job(): void
+    public function test_test_print_creates_job_and_prints(): void
     {
-        Event::fake([PrintJobCreated::class]);
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('printToNetwork')->once();
+        });
 
-        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
 
-        $response = $this->post("/printers/{$agent->id}/test-print");
+        $response = $this->post("/printers/{$printer->id}/test-print");
 
         $response->assertRedirect('/printers');
-        $this->assertDatabaseHas('print_jobs', [
-            'print_agent_id' => $agent->id,
-            'status' => 'pending',
-            'section' => 'all',
+        $response->assertSessionHas('success');
+        // Test recipe and its print job are cleaned up via cascade delete,
+        // so we verify the mock was called (above) and the response was successful.
+    }
+
+    public function test_test_print_cleans_up_recipe_on_success(): void
+    {
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('printToNetwork')->once();
+        });
+
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
         ]);
-        $this->assertDatabaseHas('recipes', [
+
+        $this->post("/printers/{$printer->id}/test-print");
+
+        $this->assertDatabaseMissing('recipes', [
             'source_url' => 'mise-en-place://test-print',
         ]);
-
-        Event::assertDispatched(PrintJobCreated::class);
     }
 
-    public function test_test_print_recipe_deleted_after_job_completes(): void
+    public function test_test_print_records_failure(): void
     {
-        Event::fake([PrintJobCreated::class]);
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('printToNetwork')
+                ->once()
+                ->andThrow(new \Exception('Connection refused'));
+        });
 
-        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
-        $this->post("/printers/{$agent->id}/test-print");
-
-        $job = $agent->printJobs()->first();
-        $recipeId = $job->recipe_id;
-
-        // Agent reports sent
-        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
-            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
-
-        // Recipe still exists while in progress
-        $this->assertDatabaseHas('recipes', ['id' => $recipeId]);
-
-        // Agent reports completed
-        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
-            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
-
-        // Test recipe cleaned up
-        $this->assertDatabaseMissing('recipes', ['id' => $recipeId]);
-    }
-
-    public function test_real_recipe_not_deleted_after_job_completes(): void
-    {
-        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
-        $recipe = Recipe::create([
-            'title' => 'Real Recipe',
-            'source_url' => 'https://example.com/recipe',
-            'shopping_list' => [],
-            'mise_en_place' => [],
-            'cooking_steps' => [],
-        ]);
-        $job = $recipe->printJobs()->create([
-            'print_agent_id' => $agent->id,
-            'status' => 'pending',
-            'section' => 'all',
-            'requested_at' => now(),
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
         ]);
 
-        // Transition to sent, then completed
-        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
-            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'sent']);
-        $this->withHeaders(['Authorization' => "Bearer {$agent->api_token}"])
-            ->patchJson("/api/agent/jobs/{$job->id}", ['status' => 'completed']);
+        $response = $this->post("/printers/{$printer->id}/test-print");
 
-        // Real recipe NOT deleted
-        $this->assertDatabaseHas('recipes', ['id' => $recipe->id]);
+        $response->assertRedirect('/printers');
+        $response->assertSessionHas('error');
+        // Test recipe and its print job are cleaned up via cascade delete,
+        // so we verify the mock threw (above) and the error response was returned.
     }
 }

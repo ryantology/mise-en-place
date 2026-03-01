@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Events\PrintJobCreated;
-use App\Models\PrintAgent;
+use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\ReceiptFormatterService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -14,17 +14,18 @@ class PrinterController extends Controller
 {
     public function index(): Response
     {
-        $printers = PrintAgent::with(['printJobs' => function ($query) {
+        $printers = Printer::with(['printJobs' => function ($query) {
             $query->with('recipe:id,title')
                 ->latest('requested_at');
-        }])->get()->map(function (PrintAgent $agent) {
+        }])->get()->map(function (Printer $printer) {
             return [
-                'id' => $agent->id,
-                'name' => $agent->name,
-                'is_default' => $agent->is_default,
-                'is_online' => $agent->last_seen_at && $agent->last_seen_at->greaterThan(now()->subMinutes(2)),
-                'last_seen_at' => $agent->last_seen_at?->toISOString(),
-                'recent_jobs' => $agent->printJobs->take(10)->map(fn ($job) => [
+                'id' => $printer->id,
+                'name' => $printer->name,
+                'ip_address' => $printer->ip_address,
+                'port' => $printer->port,
+                'paper_width' => $printer->paper_width,
+                'is_default' => $printer->is_default,
+                'recent_jobs' => $printer->printJobs->take(10)->map(fn ($job) => [
                     'id' => $job->id,
                     'recipe_title' => $job->recipe?->title ?? 'Unknown',
                     'status' => $job->status,
@@ -45,41 +46,43 @@ class PrinterController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'ip_address' => 'required|string|max:255',
+            'port' => 'nullable|integer|min:1|max:65535',
+            'paper_width' => 'nullable|integer|in:58,80',
         ]);
 
-        $isDefault = PrintAgent::count() === 0;
+        $isDefault = Printer::count() === 0;
 
-        $agent = PrintAgent::create([
+        Printer::create([
             'name' => $validated['name'],
+            'ip_address' => $validated['ip_address'],
+            'port' => $validated['port'] ?? 9100,
+            'paper_width' => $validated['paper_width'] ?? 80,
             'is_default' => $isDefault,
         ]);
 
         return redirect()->route('printers.index')
-            ->with('created_printer', [
-                'id' => $agent->id,
-                'name' => $agent->name,
-                'api_token' => $agent->api_token,
-            ]);
+            ->with('success', 'Printer added.');
     }
 
-    public function destroy(PrintAgent $printAgent): RedirectResponse
+    public function destroy(Printer $printer): RedirectResponse
     {
-        $printAgent->delete();
+        $printer->delete();
 
         return redirect()->route('printers.index')
             ->with('success', 'Printer deleted.');
     }
 
-    public function setDefault(PrintAgent $printAgent): RedirectResponse
+    public function setDefault(Printer $printer): RedirectResponse
     {
-        PrintAgent::where('is_default', true)->update(['is_default' => false]);
-        $printAgent->update(['is_default' => true]);
+        Printer::where('is_default', true)->update(['is_default' => false]);
+        $printer->update(['is_default' => true]);
 
         return redirect()->route('printers.index')
-            ->with('success', "{$printAgent->name} is now the default printer.");
+            ->with('success', "{$printer->name} is now the default printer.");
     }
 
-    public function testPrint(PrintAgent $printAgent): RedirectResponse
+    public function testPrint(Printer $printer, ReceiptFormatterService $formatter): RedirectResponse
     {
         $recipe = Recipe::create([
             'title' => 'Test Print',
@@ -113,15 +116,35 @@ class PrinterController extends Controller
         ]);
 
         $printJob = $recipe->printJobs()->create([
-            'print_agent_id' => $printAgent->id,
-            'status' => 'pending',
+            'printer_id' => $printer->id,
+            'status' => 'failed',
             'section' => 'all',
             'requested_at' => now(),
         ]);
 
-        PrintJobCreated::dispatch($printJob);
+        try {
+            $lineWidth = ReceiptFormatterService::lineWidthForPaper($printer->paper_width);
+            $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
 
-        return redirect()->route('printers.index')
-            ->with('success', 'Test print job queued.');
+            $printJob->update([
+                'status' => 'completed',
+                'completed_at' => now(),
+            ]);
+
+            $recipe->delete();
+
+            return redirect()->route('printers.index')
+                ->with('success', 'Test print sent successfully.');
+        } catch (\Exception $e) {
+            $printJob->update([
+                'error_message' => $e->getMessage(),
+                'completed_at' => now(),
+            ]);
+
+            $recipe->delete();
+
+            return redirect()->route('printers.index')
+                ->with('error', "Print failed: {$e->getMessage()}");
+        }
     }
 }
