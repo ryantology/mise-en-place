@@ -189,6 +189,10 @@ When you need documentation for external libraries (Laravel, Vue, Inertia.js, Ta
 - Do NOT include "Generated with" lines or tool attribution in PR descriptions
 - Keep commit messages and PR descriptions concise and descriptive
 
+## PR Review Responses
+
+- Always commit and push fixes **before** replying to review comments. Replying first creates a race condition where the reviewer sees "fixed" but the code hasn't changed yet.
+
 ## Environment Variables
 
 Key environment variables (see `.env.example`):
