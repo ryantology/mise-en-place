@@ -15,6 +15,10 @@ class PrintAgent extends Model
         'last_seen_at',
     ];
 
+    protected $hidden = [
+        'api_token',
+    ];
+
     protected function casts(): array
     {
         return [

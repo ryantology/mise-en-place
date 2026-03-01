@@ -14,6 +14,7 @@ class RecipeScraperService
                 'User-Agent' => 'Mozilla/5.0 (compatible; MiseEnPlace/1.0)',
                 'Accept' => 'text/html',
             ],
+            'timeout' => 30,
         ]);
 
         $response = $client->request('GET', $url);
