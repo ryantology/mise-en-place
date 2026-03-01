@@ -24,6 +24,8 @@ export async function updateJobStatus(jobId, status, errorMessage = null) {
     });
     log(`Job #${jobId} status updated to: ${status}`);
   } catch (err) {
+    // TODO: Add retry with backoff for transient failures — if the print
+    // succeeded but this call fails, the job will be stuck in 'sent' forever.
     log(`Failed to update job #${jobId} status: ${err.message}`, 'error');
   }
 }
