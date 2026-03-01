@@ -9,6 +9,7 @@ use Mike42\Escpos\PrintConnectors\PrintConnector;
 class ReceiptFormatterService
 {
     private const LINE_WIDTH = 48; // Font A on 80mm paper
+    private const CUT_FEED_LINES = 3;
 
     private const SECTION_LABELS = [
         'produce' => 'PRODUCE',
@@ -55,13 +56,13 @@ class ReceiptFormatterService
     public function formatAll(Printer $printer, Recipe $recipe): void
     {
         $this->renderShoppingList($printer, $recipe);
-        $printer->cut(Printer::CUT_FULL, 3);
+        $printer->cut(Printer::CUT_FULL, self::CUT_FEED_LINES);
 
         $this->renderMiseEnPlace($printer, $recipe);
-        $printer->cut(Printer::CUT_FULL, 3);
+        $printer->cut(Printer::CUT_FULL, self::CUT_FEED_LINES);
 
         $this->renderCookingSteps($printer, $recipe);
-        $printer->cut(Printer::CUT_FULL, 3);
+        $printer->cut(Printer::CUT_FULL, self::CUT_FEED_LINES);
     }
 
     /**
@@ -76,7 +77,7 @@ class ReceiptFormatterService
             default => throw new \InvalidArgumentException("Unknown section: {$section}"),
         };
 
-        $printer->cut(Printer::CUT_FULL, 3);
+        $printer->cut(Printer::CUT_FULL, self::CUT_FEED_LINES);
     }
 
     private function renderShoppingList(Printer $printer, Recipe $recipe): void
