@@ -9,7 +9,7 @@ class PrintJob extends Model
 {
     protected $fillable = [
         'recipe_id',
-        'print_agent_id',
+        'printer_id',
         'status',
         'section',
         'requested_at',
@@ -30,8 +30,8 @@ class PrintJob extends Model
         return $this->belongsTo(Recipe::class);
     }
 
-    public function printAgent(): BelongsTo
+    public function printer(): BelongsTo
     {
-        return $this->belongsTo(PrintAgent::class);
+        return $this->belongsTo(Printer::class);
     }
 }
