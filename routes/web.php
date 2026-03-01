@@ -22,3 +22,5 @@ Route::post('recipes/{recipe}/print', [RecipeController::class, 'print'])
 Route::get('printers', [PrinterController::class, 'index'])->name('printers.index');
 Route::post('printers', [PrinterController::class, 'store'])->name('printers.store');
 Route::delete('printers/{printAgent}', [PrinterController::class, 'destroy'])->name('printers.destroy');
+Route::patch('printers/{printAgent}/default', [PrinterController::class, 'setDefault'])->name('printers.setDefault');
+Route::post('printers/{printAgent}/test-print', [PrinterController::class, 'testPrint'])->name('printers.testPrint');

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\PrintJobCreated;
 use App\Models\PrintAgent;
+use App\Models\Recipe;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -66,5 +68,60 @@ class PrinterController extends Controller
 
         return redirect()->route('printers.index')
             ->with('success', 'Printer deleted.');
+    }
+
+    public function setDefault(PrintAgent $printAgent): RedirectResponse
+    {
+        PrintAgent::where('is_default', true)->update(['is_default' => false]);
+        $printAgent->update(['is_default' => true]);
+
+        return redirect()->route('printers.index')
+            ->with('success', "{$printAgent->name} is now the default printer.");
+    }
+
+    public function testPrint(PrintAgent $printAgent): RedirectResponse
+    {
+        $recipe = Recipe::create([
+            'title' => 'Test Print',
+            'source_url' => 'https://example.com/test',
+            'shopping_list' => [
+                'produce' => [
+                    ['item' => 'Lemons', 'quantity' => '2'],
+                    ['item' => 'Fresh basil', 'quantity' => '1 bunch'],
+                ],
+                'pantry' => [
+                    ['item' => 'Olive oil', 'quantity' => '2 tbsp'],
+                    ['item' => 'Salt', 'quantity' => 'to taste'],
+                ],
+            ],
+            'mise_en_place' => [
+                [
+                    'step' => 1,
+                    'label' => 'Prep ingredients',
+                    'dry' => [
+                        ['ingredient' => 'Salt', 'quantity' => '1 tsp', 'prep' => ''],
+                    ],
+                    'wet' => [
+                        ['ingredient' => 'Olive oil', 'quantity' => '2 tbsp', 'prep' => ''],
+                        ['ingredient' => 'Lemon juice', 'quantity' => '1 tbsp', 'prep' => 'freshly squeezed'],
+                    ],
+                ],
+            ],
+            'cooking_steps' => [
+                ['step' => 1, 'instruction' => 'This is a test print. If you can read this, your printer is working correctly.'],
+            ],
+        ]);
+
+        $printJob = $recipe->printJobs()->create([
+            'print_agent_id' => $printAgent->id,
+            'status' => 'pending',
+            'section' => 'all',
+            'requested_at' => now(),
+        ]);
+
+        PrintJobCreated::dispatch($printJob);
+
+        return redirect()->route('printers.index')
+            ->with('success', 'Test print job queued.');
     }
 }
