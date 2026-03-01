@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\RecipeController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -17,3 +18,5 @@ Route::post('recipes/{recipe}/reparse', [RecipeController::class, 'reparse'])
 
 Route::post('recipes/{recipe}/print', [RecipeController::class, 'print'])
     ->name('recipes.print');
+
+Route::get('printers', [PrinterController::class, 'index'])->name('printers.index');
