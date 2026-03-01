@@ -9,5 +9,11 @@ Route::get('/', function () {
 });
 
 Route::resource('recipes', RecipeController::class)->only([
-    'index', 'create', 'store', 'show',
+    'index', 'create', 'store', 'show', 'destroy',
 ]);
+
+Route::post('recipes/{recipe}/reparse', [RecipeController::class, 'reparse'])
+    ->name('recipes.reparse');
+
+Route::post('recipes/{recipe}/print', [RecipeController::class, 'print'])
+    ->name('recipes.print');

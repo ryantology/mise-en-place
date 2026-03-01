@@ -6,6 +6,7 @@ use App\Models\Recipe;
 use App\Services\RecipeParserService;
 use App\Services\RecipeScraperService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,13 +30,26 @@ class RecipeController extends Controller
             'url' => 'required|url',
         ]);
 
-        // Scrape the recipe page
-        $scraped = $scraper->scrape($validated['url']);
+        try {
+            $scraped = $scraper->scrape($validated['url']);
+        } catch (\Exception $e) {
+            Log::error('Recipe scraping failed', ['url' => $validated['url'], 'error' => $e->getMessage()]);
 
-        // Parse with Claude
-        $parsed = $parser->parse($scraped['raw_text']);
+            return back()->with('error', 'Could not scrape the recipe page. Please check the URL and try again.');
+        }
 
-        // Save the recipe
+        if (empty($scraped['raw_text'])) {
+            return back()->with('error', 'Could not extract recipe content from that page. Try a different URL.');
+        }
+
+        try {
+            $parsed = $parser->parse($scraped['raw_text']);
+        } catch (\Exception $e) {
+            Log::error('Recipe parsing failed', ['url' => $validated['url'], 'error' => $e->getMessage()]);
+
+            return back()->with('error', 'Failed to parse the recipe. Please try again.');
+        }
+
         $recipe = Recipe::create([
             'title' => $parsed['title'],
             'source_url' => $validated['url'],
@@ -55,5 +69,48 @@ class RecipeController extends Controller
         return Inertia::render('Recipes/Show', [
             'recipe' => $recipe,
         ]);
+    }
+
+    public function destroy(Recipe $recipe)
+    {
+        $recipe->delete();
+
+        return redirect()->route('recipes.index')->with('success', 'Recipe deleted.');
+    }
+
+    public function reparse(Recipe $recipe, RecipeParserService $parser)
+    {
+        if (empty($recipe->raw_text)) {
+            return back()->with('error', 'No raw text available to re-parse.');
+        }
+
+        try {
+            $parsed = $parser->parse($recipe->raw_text);
+        } catch (\Exception $e) {
+            Log::error('Recipe re-parse failed', ['recipe_id' => $recipe->id, 'error' => $e->getMessage()]);
+
+            return back()->with('error', 'Failed to re-parse the recipe. Please try again.');
+        }
+
+        $recipe->update([
+            'title' => $parsed['title'],
+            'parsed_data' => $parsed,
+            'shopping_list' => $parsed['shopping_list'],
+            'mise_en_place' => $parsed['mise_en_place'],
+            'cooking_steps' => $parsed['cooking_steps'],
+        ]);
+
+        return back()->with('success', 'Recipe re-parsed successfully.');
+    }
+
+    public function print(Recipe $recipe)
+    {
+        $recipe->printJobs()->create([
+            'status' => 'pending',
+            'section' => 'all',
+            'requested_at' => now(),
+        ]);
+
+        return back()->with('success', 'Print job queued.');
     }
 }
