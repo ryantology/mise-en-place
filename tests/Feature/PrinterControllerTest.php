@@ -135,7 +135,7 @@ class PrinterControllerTest extends TestCase
         $this->assertDatabaseMissing('print_agents', ['id' => $agent->id]);
     }
 
-    public function test_cannot_delete_default_printer_if_only_one(): void
+    public function test_can_delete_default_printer_even_if_only_one(): void
     {
         $agent = PrintAgent::create(['name' => 'Only Printer', 'is_default' => true]);
 
