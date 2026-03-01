@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Events\PrintJobCreated;
 use App\Models\PrintAgent;
 use App\Models\Recipe;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class PrinterControllerTest extends TestCase
@@ -143,5 +145,35 @@ class PrinterControllerTest extends TestCase
 
         $response->assertRedirect('/printers');
         $this->assertDatabaseMissing('print_agents', ['id' => $agent->id]);
+    }
+
+    public function test_set_default_printer(): void
+    {
+        $first = PrintAgent::create(['name' => 'First', 'is_default' => true]);
+        $second = PrintAgent::create(['name' => 'Second', 'is_default' => false]);
+
+        $response = $this->patch("/printers/{$second->id}/default");
+
+        $response->assertRedirect('/printers');
+        $this->assertDatabaseHas('print_agents', ['id' => $second->id, 'is_default' => true]);
+        $this->assertDatabaseHas('print_agents', ['id' => $first->id, 'is_default' => false]);
+    }
+
+    public function test_test_print_creates_job(): void
+    {
+        Event::fake([PrintJobCreated::class]);
+
+        $agent = PrintAgent::create(['name' => 'Kitchen Pi', 'is_default' => true]);
+
+        $response = $this->post("/printers/{$agent->id}/test-print");
+
+        $response->assertRedirect('/printers');
+        $this->assertDatabaseHas('print_jobs', [
+            'print_agent_id' => $agent->id,
+            'status' => 'pending',
+            'section' => 'all',
+        ]);
+
+        Event::assertDispatched(PrintJobCreated::class);
     }
 }
