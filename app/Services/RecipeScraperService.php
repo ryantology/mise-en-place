@@ -222,8 +222,12 @@ class RecipeScraperService
         }
     }
 
-    private function formatDuration(string $duration): string
+    private function formatDuration(string|array $duration): string
     {
+        if (is_array($duration)) {
+            return implode(' + ', array_map($this->formatDuration(...), $duration));
+        }
+
         // Convert ISO 8601 duration (PT1H30M) to readable format
         if (!str_starts_with($duration, 'PT')) {
             return $duration;
