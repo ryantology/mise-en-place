@@ -136,6 +136,7 @@ class ReceiptFormatterService
         $printer->feed(1);
         $this->printSeparator($printer, '=');
         $printer->feed(2);
+        $this->printQrCode($printer, $recipe->source_url);
     }
 
     private function renderMiseEnPlace(Printer $printer, Recipe $recipe): void
@@ -178,6 +179,7 @@ class ReceiptFormatterService
         $printer->feed(1);
         $this->printSeparator($printer, '=');
         $printer->feed(2);
+        $this->printQrCode($printer, $recipe->source_url);
     }
 
     private function renderCookingSteps(Printer $printer, Recipe $recipe): void
@@ -203,6 +205,19 @@ class ReceiptFormatterService
         $printer->feed(1);
         $this->printSeparator($printer, '=');
         $printer->feed(2);
+        $this->printQrCode($printer, $recipe->source_url);
+    }
+
+    private function printQrCode(Printer $printer, ?string $url): void
+    {
+        if (empty($url)) {
+            return;
+        }
+
+        $printer->setJustification(Printer::JUSTIFY_CENTER);
+        $printer->qrCode($url, Printer::QR_ECLEVEL_M, 5);
+        $printer->setJustification(Printer::JUSTIFY_LEFT);
+        $printer->feed(1);
     }
 
     private function printHeader(Printer $printer, string $title, ?string $sourceUrl = null): void

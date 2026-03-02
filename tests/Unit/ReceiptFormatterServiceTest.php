@@ -142,7 +142,6 @@ class ReceiptFormatterServiceTest extends TestCase
         $output = $this->renderSection($recipe, 'shopping_list');
 
         $this->assertStringContainsString('www.seriouseats.com/best-pasta-recipe', $output);
-        $this->assertStringNotContainsString('https://', $output);
     }
 
     public function test_cooking_steps_wraps_long_instructions(): void
@@ -265,6 +264,23 @@ class ReceiptFormatterServiceTest extends TestCase
     public function test_line_width_returns_36_for_58mm_condensed(): void
     {
         $this->assertEquals(36, ReceiptFormatterService::lineWidth(58, true));
+    }
+
+    public function test_qr_code_printed_when_source_url_present(): void
+    {
+        $recipe = $this->makeRecipe(['source_url' => 'https://example.com/recipe']);
+        $output = $this->renderSection($recipe, 'shopping_list');
+
+        // ESC/POS QR code command starts with GS ( k (1D 28 6B)
+        $this->assertStringContainsString("\x1d\x28\x6b", $output);
+    }
+
+    public function test_no_qr_code_when_source_url_missing(): void
+    {
+        $recipe = $this->makeRecipe(['source_url' => null]);
+        $output = $this->renderSection($recipe, 'shopping_list');
+
+        $this->assertStringNotContainsString("\x1d\x28\x6b", $output);
     }
 
     public function test_format_uses_correct_default_line_width(): void
