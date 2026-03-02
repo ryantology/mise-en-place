@@ -69,7 +69,7 @@ function deleteRecipe() {
         </div>
 
         <!-- Header -->
-        <div class="flex items-start justify-between mb-6">
+        <div class="mb-6 space-y-3">
             <div>
                 <h1 class="text-2xl font-bold">{{ recipe.title }}</h1>
                 <div class="flex flex-wrap gap-3 mt-1 text-sm text-muted-foreground">
@@ -86,7 +86,7 @@ function deleteRecipe() {
                     <span v-if="recipe.parsed_data?.cook_time">Cook: {{ recipe.parsed_data.cook_time }}</span>
                 </div>
             </div>
-            <div class="flex gap-2 shrink-0">
+            <div class="flex flex-wrap gap-2">
                 <Button
                     variant="outline"
                     size="sm"
