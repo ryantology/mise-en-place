@@ -247,12 +247,34 @@ class ReceiptFormatterServiceTest extends TestCase
         $this->assertStringContainsString('Main ingredients', $output);
     }
 
-    public function test_format_uses_default_line_width_of_48(): void
+    public function test_line_width_returns_42_for_80mm_normal(): void
+    {
+        $this->assertEquals(42, ReceiptFormatterService::lineWidth(80, false));
+    }
+
+    public function test_line_width_returns_48_for_80mm_condensed(): void
+    {
+        $this->assertEquals(48, ReceiptFormatterService::lineWidth(80, true));
+    }
+
+    public function test_line_width_returns_30_for_58mm_normal(): void
+    {
+        $this->assertEquals(30, ReceiptFormatterService::lineWidth(58, false));
+    }
+
+    public function test_line_width_returns_36_for_58mm_condensed(): void
+    {
+        $this->assertEquals(36, ReceiptFormatterService::lineWidth(58, true));
+    }
+
+    public function test_format_uses_correct_default_line_width(): void
     {
         $recipe = $this->makeRecipe();
         $output = $this->renderSection($recipe, 'shopping_list');
 
-        $this->assertStringContainsString(str_repeat('=', 48), $output);
+        // Default is 42 (80mm, normal/non-condensed)
+        $this->assertStringContainsString(str_repeat('=', 42), $output);
+        $this->assertStringNotContainsString(str_repeat('=', 48), $output);
     }
 
     public function test_format_supports_custom_line_width(): void
@@ -261,13 +283,13 @@ class ReceiptFormatterServiceTest extends TestCase
         $connector = new DummyPrintConnector;
         $printer = new Printer($connector);
 
-        $this->formatter->formatSection($printer, $recipe, 'shopping_list', 32);
+        $this->formatter->formatSection($printer, $recipe, 'shopping_list', 30);
 
         $output = $connector->getData();
         $printer->close();
 
-        $this->assertStringContainsString(str_repeat('=', 32), $output);
-        $this->assertStringNotContainsString(str_repeat('=', 48), $output);
+        $this->assertStringContainsString(str_repeat('=', 30), $output);
+        $this->assertStringNotContainsString(str_repeat('=', 42), $output);
     }
 
     /**

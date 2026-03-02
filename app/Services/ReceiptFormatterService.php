@@ -9,19 +9,20 @@ use Mike42\Escpos\Printer;
 
 class ReceiptFormatterService
 {
-    private int $lineWidth = 48; // Font A on 80mm paper
+    private int $lineWidth = 42; // Font A on 80mm paper, normal pitch
 
     private const CUT_FEED_LINES = 3;
 
-    /**
-     * Return the appropriate character line width for a given paper width in mm.
-     */
-    public static function lineWidthForPaper(int $paperWidthMm): int
+    private const LINE_WIDTHS = [
+        80 => [false => 42, true => 48],
+        58 => [false => 30, true => 36],
+    ];
+
+    public static function lineWidth(int $paperWidthMm, bool $condensed = false): int
     {
-        return match ($paperWidthMm) {
-            58 => 32,
-            default => 48,
-        };
+        return self::LINE_WIDTHS[$paperWidthMm][$condensed]
+            ?? self::LINE_WIDTHS[80][$condensed]
+            ?? 42;
     }
 
     private const SECTION_LABELS = [
@@ -36,7 +37,7 @@ class ReceiptFormatterService
     /**
      * Open a network connection to a printer and print all three sections.
      */
-    public function printToNetwork(Recipe $recipe, string $ipAddress, int $port, int $lineWidth = 48): void
+    public function printToNetwork(Recipe $recipe, string $ipAddress, int $port, int $lineWidth = 42): void
     {
         $connector = new NetworkPrintConnector($ipAddress, $port);
         $this->printAll($recipe, $connector, $lineWidth);
@@ -46,7 +47,7 @@ class ReceiptFormatterService
      * Print all three sections for a recipe, each followed by an auto-cut.
      * Creates and closes a Printer from the given connector.
      */
-    public function printAll(Recipe $recipe, PrintConnector $connector, int $lineWidth = 48): void
+    public function printAll(Recipe $recipe, PrintConnector $connector, int $lineWidth = 42): void
     {
         $printer = new Printer($connector);
 
@@ -61,7 +62,7 @@ class ReceiptFormatterService
      * Print a single section for a recipe.
      * Creates and closes a Printer from the given connector.
      */
-    public function printSection(Recipe $recipe, string $section, PrintConnector $connector, int $lineWidth = 48): void
+    public function printSection(Recipe $recipe, string $section, PrintConnector $connector, int $lineWidth = 42): void
     {
         $printer = new Printer($connector);
 
@@ -75,7 +76,7 @@ class ReceiptFormatterService
     /**
      * Format all three sections to the given Printer (does not close it).
      */
-    public function formatAll(Printer $printer, Recipe $recipe, int $lineWidth = 48): void
+    public function formatAll(Printer $printer, Recipe $recipe, int $lineWidth = 42): void
     {
         $this->lineWidth = $lineWidth;
         $this->renderShoppingList($printer, $recipe);
@@ -91,7 +92,7 @@ class ReceiptFormatterService
     /**
      * Format a single section to the given Printer (does not close it).
      */
-    public function formatSection(Printer $printer, Recipe $recipe, string $section, int $lineWidth = 48): void
+    public function formatSection(Printer $printer, Recipe $recipe, string $section, int $lineWidth = 42): void
     {
         $this->lineWidth = $lineWidth;
         match ($section) {
