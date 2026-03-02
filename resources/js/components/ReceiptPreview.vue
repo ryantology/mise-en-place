@@ -98,8 +98,9 @@ const sectionLabels = {
 
             <div class="mt-3">{{ separator('=') }}</div>
 
-            <div v-if="qrDataUrl" class="flex justify-center my-2">
-                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px]" />
+            <div v-if="qrDataUrl" class="text-center my-2">
+                <div class="text-gray-500 mb-1">Scan for full recipe</div>
+                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px] mx-auto" />
             </div>
 
             <!-- Auto-cut indicator -->
@@ -137,8 +138,9 @@ const sectionLabels = {
 
             <div class="mt-3">{{ separator('=') }}</div>
 
-            <div v-if="qrDataUrl" class="flex justify-center my-2">
-                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px]" />
+            <div v-if="qrDataUrl" class="text-center my-2">
+                <div class="text-gray-500 mb-1">Scan for full recipe</div>
+                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px] mx-auto" />
             </div>
 
             <div v-if="section === 'all'" class="my-4 border-t-2 border-dashed border-gray-300 relative">
@@ -169,8 +171,9 @@ const sectionLabels = {
 
             <div class="mt-3">{{ separator('=') }}</div>
 
-            <div v-if="qrDataUrl" class="flex justify-center my-2">
-                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px]" />
+            <div v-if="qrDataUrl" class="text-center my-2">
+                <div class="text-gray-500 mb-1">Scan for full recipe</div>
+                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px] mx-auto" />
             </div>
         </template>
     </div>
