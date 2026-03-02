@@ -117,7 +117,7 @@ function deleteRecipe() {
             </div>
         </div>
 
-        <div class="grid gap-6 lg:grid-cols-3">
+        <div v-if="!showPreview" class="grid gap-6 lg:grid-cols-3">
             <!-- Shopping List -->
             <Card>
                 <CardHeader class="pb-3">
@@ -227,12 +227,9 @@ function deleteRecipe() {
             </Card>
         </div>
 
-        <!-- Receipt Preview -->
-        <div v-if="showPreview" class="mt-8">
-            <h2 class="text-lg font-semibold mb-4">Print Preview</h2>
-            <div class="bg-gray-100 rounded-lg p-6">
-                <ReceiptPreview :recipe="recipe" section="all" />
-            </div>
+        <!-- Receipt Preview (replaces cards) -->
+        <div v-else class="bg-gray-100 rounded-lg p-6">
+            <ReceiptPreview :recipe="recipe" section="all" />
         </div>
     </AppLayout>
 </template>
