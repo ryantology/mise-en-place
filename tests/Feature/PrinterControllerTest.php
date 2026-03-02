@@ -138,6 +138,16 @@ class PrinterControllerTest extends TestCase
         $response->assertSessionHasErrors('ip_address');
     }
 
+    public function test_create_printer_validates_ip_address_format(): void
+    {
+        $response = $this->post('/printers', [
+            'name' => 'Kitchen Printer',
+            'ip_address' => 'not-an-ip',
+        ]);
+
+        $response->assertSessionHasErrors('ip_address');
+    }
+
     public function test_create_printer_validates_port_is_numeric(): void
     {
         $response = $this->post('/printers', [

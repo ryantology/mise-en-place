@@ -46,7 +46,7 @@ class PrinterController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'ip_address' => 'required|string|max:255',
+            'ip_address' => 'required|ip',
             'port' => 'nullable|integer|min:1|max:65535',
             'paper_width' => 'nullable|integer|in:58,80',
         ]);
