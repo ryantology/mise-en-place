@@ -18,7 +18,7 @@ When making structural changes to the project, check if CLAUDE.md needs a corres
 
 ## Project Overview
 
-Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app is cloud-hosted with a Raspberry Pi print agent on the local network.
+Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app is self-hosted on a local server (Raspberry Pi or similar) and prints directly to network printers via TCP. A Cloudflare tunnel can optionally expose the app to the internet.
 
 **Stack:** Laravel 12 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + SQLite
 
@@ -49,25 +49,17 @@ php artisan route:list      # Show all registered routes
 
 ## Architecture
 
-### Two-Part System
+### Self-Hosted Architecture
 
-1. **Cloud App** (this repo) — Laravel + Inertia/Vue web app for recipe management, parsing, and print job queuing
-2. **Print Agent** (`print-agent/`) — Node.js service that runs on a Raspberry Pi, connects via WebSocket (Laravel Reverb), receives print jobs in real-time, and sends ESC/POS commands to the printer over TCP port 9100
-
-The cloud app never knows the printer's IP address. The print agent owns all printer configuration locally.
+A single Laravel + Inertia/Vue application that runs on a local server (Raspberry Pi, Linux box, or macOS machine). The app manages recipes, parses them via the Claude API, and prints directly to network printers over TCP. No separate print agent or WebSocket infrastructure is needed.
 
 ### Backend Structure
 - **Services** (`app/Services/`): Business logic
   - `RecipeScraperService` — URL scraping, JSON-LD extraction, DOM parsing
   - `RecipeParserService` — Claude API integration for recipe formatting
-  - `ReceiptFormatterService` — Recipe data to ESC/POS commands
-- **Events** (`app/Events/`): Broadcast events
-  - `PrintJobCreated` — Broadcasts on `private-agent.{agentId}` channel when a print job is queued
+  - `ReceiptFormatterService` — Recipe data to ESC/POS commands, handles direct network printing via `NetworkPrintConnector`
 - **Models** (`app/Models/`): Eloquent models with JSON cast fields
 - **Controllers** (`app/Http/Controllers/`): Thin controllers that delegate to services
-  - `PrintAgentApiController` — REST API for agent job status updates
-- **Middleware** (`app/Http/Middleware/`):
-  - `AuthenticatePrintAgent` — Bearer token auth for print agent API/WebSocket
 
 ### Frontend Structure
 - **Pages** (`resources/js/Pages/`): Inertia page components
@@ -76,17 +68,17 @@ The cloud app never knows the printer's IP address. The print agent owns all pri
 
 ### Key Domain Models
 - `Recipe` — The core entity. Stores raw scraped content and parsed JSON for each of the three sections (shopping_list, mise_en_place, cooking_steps)
-- `PrintJob` — Tracks print requests. Links a recipe to a print agent with status tracking
-- `PrintAgent` — Registered Raspberry Pi agents that receive and execute print jobs via WebSocket. Authenticated via 64-char API token. Each agent maps to one printer; one is marked `is_default`.
+- `PrintJob` — Tracks print requests. Links a recipe to a printer via `printer_id` with status tracking (completed/failed)
+- `Printer` — A network printer on the local network. Stores name, ip_address, port, paper_width, and is_default flag.
 
 ### Recipe Data Flow
 ```
-URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob (queue) → PrintJobCreated event (WebSocket) → Print Agent (receive + print)
+URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob → ReceiptFormatterService → NetworkPrintConnector → Printer (TCP)
 ```
 
 ### Print Job State Machine
 ```
-pending → sent (agent received) → completed / failed
+completed / failed (synchronous — no intermediate states)
 ```
 
 ## Key Patterns
@@ -206,11 +198,12 @@ When you need documentation for external libraries (Laravel, Vue, Inertia.js, Ta
 
 Key environment variables (see `.env.example`):
 - `ANTHROPIC_API_KEY` — Required for recipe parsing via Claude API
+- Cloudflare tunnel configuration is optional and external to the app
 
 ## Print System Notes
 
 - Printer: Epson TM-T88VI (refurbished, Ethernet) — ESC/POS over raw TCP port 9100
 - Printer library: `mike42/escpos-php`
 - 80mm paper width = ~48 characters at Font A
-- Print agent owns printer IP/port config — cloud app only queues jobs
+- App connects directly to printers via TCP. Printer IP/port configured in the Printers management page.
 - Three auto-cut receipts per print: Shopping List, Mise En Place, Cooking Steps
