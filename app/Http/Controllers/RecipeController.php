@@ -70,6 +70,11 @@ class RecipeController extends Controller
 
     public function show(Recipe $recipe): Response
     {
+        $printer = Printer::where('is_default', true)->first() ?? Printer::first();
+        $lineWidth = $printer
+            ? ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed)
+            : 42;
+
         return Inertia::render('Recipes/Show', [
             'recipe' => $recipe->only([
                 'id',
@@ -81,6 +86,7 @@ class RecipeController extends Controller
                 'cooking_steps',
                 'created_at',
             ]),
+            'lineWidth' => $lineWidth,
         ]);
     }
 

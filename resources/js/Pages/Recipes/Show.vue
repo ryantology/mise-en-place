@@ -11,6 +11,10 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    lineWidth: {
+        type: Number,
+        default: 42,
+    },
 });
 
 const page = usePage();
@@ -229,7 +233,7 @@ function deleteRecipe() {
 
         <!-- Receipt Preview (replaces cards) -->
         <div v-else class="bg-gray-100 rounded-lg p-6">
-            <ReceiptPreview :recipe="recipe" section="all" />
+            <ReceiptPreview :recipe="recipe" section="all" :line-width="lineWidth" />
         </div>
     </AppLayout>
 </template>

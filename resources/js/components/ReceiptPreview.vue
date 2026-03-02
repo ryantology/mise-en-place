@@ -6,23 +6,25 @@ const props = defineProps({
     },
     section: {
         type: String,
-        default: 'all', // 'shopping_list', 'mise_en_place', 'cooking_steps', 'all'
+        default: 'all',
+    },
+    lineWidth: {
+        type: Number,
+        default: 42,
     },
 });
 
-const LINE_WIDTH = 48;
-
 function center(text) {
-    const pad = Math.max(0, Math.floor((LINE_WIDTH - text.length) / 2));
+    const pad = Math.max(0, Math.floor((props.lineWidth - text.length) / 2));
     return ' '.repeat(pad) + text;
 }
 
 function separator(char = '-') {
-    return char.repeat(LINE_WIDTH);
+    return char.repeat(props.lineWidth);
 }
 
 function wrapText(text, indent = 0) {
-    const maxWidth = LINE_WIDTH - indent;
+    const maxWidth = props.lineWidth - indent;
     const words = text.split(' ');
     const lines = [];
     let current = '';
@@ -52,12 +54,15 @@ const sectionLabels = {
 </script>
 
 <template>
-    <div class="receipt-preview bg-white border border-gray-300 shadow-md rounded-sm p-4 font-mono text-xs leading-relaxed max-w-[380px] mx-auto">
+    <div
+        class="receipt-preview bg-white border border-gray-300 shadow-md rounded-sm py-4 px-3 font-mono text-xs leading-relaxed mx-auto overflow-hidden"
+        :style="{ width: (props.lineWidth + 4) + 'ch' }"
+    >
         <!-- Shopping List Receipt -->
         <template v-if="section === 'all' || section === 'shopping_list'">
             <div class="text-center font-bold text-sm mb-1">{{ recipe.title }}</div>
             <div class="text-center text-[10px] text-gray-500 mb-2" v-if="recipe.source_url">
-                {{ recipe.source_url.replace(/^https?:\/\//, '').substring(0, LINE_WIDTH) }}
+                {{ recipe.source_url.replace(/^https?:\/\//, '').substring(0, props.lineWidth) }}
             </div>
             <div>{{ separator('=') }}</div>
             <div class="text-center font-bold my-1">SHOPPING LIST</div>
