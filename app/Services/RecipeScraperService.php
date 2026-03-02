@@ -11,8 +11,20 @@ class RecipeScraperService
     {
         $client = HttpClient::create([
             'headers' => [
-                'User-Agent' => 'Mozilla/5.0 (compatible; MiseEnPlace/1.0)',
-                'Accept' => 'text/html',
+                'User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+                'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+                'Accept-Language' => 'en-US,en;q=0.8',
+                'Cache-Control' => 'no-cache',
+                'Pragma' => 'no-cache',
+                'Sec-CH-UA' => '"Not:A-Brand";v="99", "Brave";v="145", "Chromium";v="145"',
+                'Sec-CH-UA-Mobile' => '?0',
+                'Sec-CH-UA-Platform' => '"macOS"',
+                'Sec-Fetch-Dest' => 'document',
+                'Sec-Fetch-Mode' => 'navigate',
+                'Sec-Fetch-Site' => 'none',
+                'Sec-Fetch-User' => '?1',
+                'Sec-GPC' => '1',
+                'Upgrade-Insecure-Requests' => '1',
             ],
             'timeout' => 30,
         ]);

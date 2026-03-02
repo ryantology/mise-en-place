@@ -39,7 +39,11 @@ class RecipeController extends Controller
         } catch (\Exception $e) {
             Log::error('Recipe scraping failed', ['url' => $validated['url'], 'error' => $e->getMessage()]);
 
-            return back()->with('error', 'Could not scrape the recipe page. Please check the URL and try again.');
+            $message = str_contains($e->getMessage(), '403')
+                ? 'The site blocked the request (bot protection). Try again in a moment — it may be temporary.'
+                : 'Could not scrape the recipe page. Please check the URL and try again.';
+
+            return back()->with('error', $message);
         }
 
         if (empty($scraped['raw_text'])) {
