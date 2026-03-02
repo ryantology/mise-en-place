@@ -367,7 +367,7 @@ class ReceiptFormatterService
         $yBaseline = abs($bbox[7]) + 5;
         imagettftext($img, $fontSize, 0, 5, $yBaseline, $black, $font, $text);
 
-        $tmpFile = tempnam(sys_get_temp_dir(), 'cjk_').'.png';
+        $tmpFile = sys_get_temp_dir().'/cjk_'.bin2hex(random_bytes(8)).'.png';
         imagepng($img, $tmpFile);
         imagedestroy($img);
 
