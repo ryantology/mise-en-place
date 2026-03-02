@@ -12,6 +12,7 @@ class Printer extends Model
         'ip_address',
         'port',
         'paper_width',
+        'condensed',
         'is_default',
     ];
 
@@ -20,6 +21,7 @@ class Printer extends Model
         return [
             'port' => 'integer',
             'paper_width' => 'integer',
+            'condensed' => 'boolean',
             'is_default' => 'boolean',
         ];
     }
