@@ -26,6 +26,7 @@ const form = useForm({
     ip_address: '',
     port: 9100,
     paper_width: 80,
+    condensed: false,
 });
 
 function createPrinter() {
@@ -151,6 +152,7 @@ function statusColor(status) {
                     <p class="text-sm text-muted-foreground mb-3">
                         {{ printer.ip_address }}:{{ printer.port }}
                         <span class="ml-2">{{ printer.paper_width }}mm paper</span>
+                        <span v-if="printer.condensed" class="ml-2">Condensed</span>
                     </p>
 
                     <!-- Recent Jobs toggle -->
@@ -229,7 +231,7 @@ function statusColor(status) {
                             </p>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-4">
+                        <div class="grid grid-cols-3 gap-4">
                             <div class="space-y-2">
                                 <Label for="printer-port">Port</Label>
                                 <Input
@@ -252,6 +254,18 @@ function statusColor(status) {
                                 >
                                     <option :value="80">80mm (standard)</option>
                                     <option :value="58">58mm (narrow)</option>
+                                </select>
+                            </div>
+
+                            <div class="space-y-2">
+                                <Label for="printer-pitch">Character Pitch</Label>
+                                <select
+                                    id="printer-pitch"
+                                    v-model="form.condensed"
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                >
+                                    <option :value="false">Normal</option>
+                                    <option :value="true">Condensed</option>
                                 </select>
                             </div>
                         </div>

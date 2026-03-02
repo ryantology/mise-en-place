@@ -24,6 +24,7 @@ class PrinterController extends Controller
                 'ip_address' => $printer->ip_address,
                 'port' => $printer->port,
                 'paper_width' => $printer->paper_width,
+                'condensed' => $printer->condensed,
                 'is_default' => $printer->is_default,
                 'recent_jobs' => $printer->printJobs->take(10)->map(fn ($job) => [
                     'id' => $job->id,
@@ -49,6 +50,7 @@ class PrinterController extends Controller
             'ip_address' => 'required|ip',
             'port' => 'nullable|integer|min:1|max:65535',
             'paper_width' => 'nullable|integer|in:58,80',
+            'condensed' => 'nullable|boolean',
         ]);
 
         $isDefault = Printer::count() === 0;
@@ -58,6 +60,7 @@ class PrinterController extends Controller
             'ip_address' => $validated['ip_address'],
             'port' => $validated['port'] ?? 9100,
             'paper_width' => $validated['paper_width'] ?? 80,
+            'condensed' => $validated['condensed'] ?? false,
             'is_default' => $isDefault,
         ]);
 
