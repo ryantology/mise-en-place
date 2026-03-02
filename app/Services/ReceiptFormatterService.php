@@ -215,6 +215,7 @@ class ReceiptFormatterService
         }
 
         $printer->setJustification(Printer::JUSTIFY_CENTER);
+        $printer->text("Scan for full recipe\n");
         $printer->qrCode($url, Printer::QR_ECLEVEL_M, 5);
         $printer->setJustification(Printer::JUSTIFY_LEFT);
         $printer->feed(1);
