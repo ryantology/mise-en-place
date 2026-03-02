@@ -1,4 +1,7 @@
 <script setup>
+import { ref, onMounted, watch } from 'vue';
+import QRCode from 'qrcode';
+
 const props = defineProps({
     recipe: {
         type: Object,
@@ -43,6 +46,21 @@ function wrapText(text, indent = 0) {
     return lines;
 }
 
+const qrDataUrl = ref('');
+
+async function generateQr() {
+    if (props.recipe.source_url) {
+        qrDataUrl.value = await QRCode.toDataURL(props.recipe.source_url, {
+            width: 120,
+            margin: 1,
+            color: { dark: '#000000', light: '#ffffff' },
+        });
+    }
+}
+
+onMounted(generateQr);
+watch(() => props.recipe.source_url, generateQr);
+
 const sectionLabels = {
     produce: 'PRODUCE',
     meat_seafood: 'MEAT & SEAFOOD',
@@ -85,6 +103,10 @@ const sectionLabels = {
 
             <div class="mt-3">{{ separator('=') }}</div>
 
+            <div v-if="qrDataUrl" class="flex justify-center my-2">
+                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px]" />
+            </div>
+
             <!-- Auto-cut indicator -->
             <div v-if="section === 'all'" class="my-4 border-t-2 border-dashed border-gray-300 relative">
                 <span class="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-gray-100 px-2 text-[9px] text-gray-400 uppercase tracking-wider">cut</span>
@@ -120,6 +142,10 @@ const sectionLabels = {
 
             <div class="mt-3">{{ separator('=') }}</div>
 
+            <div v-if="qrDataUrl" class="flex justify-center my-2">
+                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px]" />
+            </div>
+
             <div v-if="section === 'all'" class="my-4 border-t-2 border-dashed border-gray-300 relative">
                 <span class="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-gray-100 px-2 text-[9px] text-gray-400 uppercase tracking-wider">cut</span>
             </div>
@@ -147,6 +173,10 @@ const sectionLabels = {
             </template>
 
             <div class="mt-3">{{ separator('=') }}</div>
+
+            <div v-if="qrDataUrl" class="flex justify-center my-2">
+                <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px]" />
+            </div>
         </template>
     </div>
 </template>
