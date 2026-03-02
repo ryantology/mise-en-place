@@ -9,49 +9,32 @@ Recipes (especially from authors like Kenji Lopez-Alt) often list ingredients in
 - **Stack:** Laravel 12 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + SQLite
 - **Parsing:** Claude API (LLM-powered) via `anthropic-ai/sdk`
 - **Storage:** SQLite
-- **Architecture:** Cloud-hosted app + Raspberry Pi print agent on local network
+- **Architecture:** Self-hosted app on local server (Raspberry Pi or similar), prints directly to network printers
 - **Printer:** Epson TM-T88VI (refurbished) via Ethernet, ESC/POS over TCP port 9100
-- **PHP printer library:** `mike42/escpos-php` (server-side formatting + tests)
-- **Agent runtime:** Node.js with `node-thermal-printer` (ESC/POS translation on the Pi)
-- **Agent connection:** WebSocket via Laravel Reverb (Pusher protocol), not polling
-- **Agent auth:** Custom Bearer token middleware (not Sanctum)
-- **Job assignment:** Per-printer queues with default agent
+- **PHP printer library:** `mike42/escpos-php` (server-side formatting + direct network printing)
+- **Print flow:** Synchronous direct printing via ReceiptFormatterService and NetworkPrintConnector
 
 ## Architecture Overview
 
 ```
-┌─────────────────────────────────────┐
-│         Laravel + Inertia/Vue       │
-│         (Cloud)                     │
-│                                     │
-│  ┌───────────┐  ┌────────────────┐  │
-│  │ Recipe UI │  │ Claude API     │  │
-│  │ (Vue/     │  │ Integration    │  │
-│  │  Inertia) │  │ (parse/format) │  │
-│  └───────────┘  └────────────────┘  │
-│  ┌───────────┐  ┌────────────────┐  │
-│  │ Recipe DB │  │ Print Job API  │  │
-│  │ (SQLite)  │  │ (queue + WS)   │  │
-│  └───────────┘  └────────────────┘  │
-└──────────────────┬──────────────────┘
-                   │ WebSocket (Laravel Reverb)
-                   │ + REST API (status updates)
-                   ▼
 ┌──────────────────────────────────────┐
-│  Raspberry Pi Print Agent (Node.js)  │
+│   Raspberry Pi / Local Server        │
 │                                      │
-│  ┌────────────────────────────────┐  │
-│  │ WebSocket → receive print jobs │  │
-│  │ ESC/POS translation            │  │
-│  │ TCP:9100 → printer             │  │
-│  └────────────────┬───────────────┘  │
-└───────────────────┼──────────────────┘
-                    │ Raw TCP port 9100
-                    ▼
-          ┌───────────────────┐
-          │  Epson TM-T88VI   │
-          │  (Ethernet)       │
-          └───────────────────┘
+│   ┌──────────────────────────────┐   │
+│   │  Laravel + Inertia/Vue App   │   │
+│   │                              │   │
+│   │  Recipe UI    Claude API     │   │
+│   │  Recipe DB    Print System   │   │
+│   │  (SQLite)     (ESC/POS)      │   │
+│   └──────────────┬───────────────┘   │
+│                  │                   │
+└──────────────────┼───────────────────┘
+                   │ Raw TCP port 9100
+                   ▼
+         ┌───────────────────┐
+         │  Epson TM-T88VI   │
+         │  (Ethernet)       │
+         └───────────────────┘
 ```
 
 ## Phases
@@ -72,15 +55,17 @@ Built Inertia/Vue pages: Add Recipe (URL input with loading state), Recipe Libra
 
 Built `ReceiptFormatterService` using `mike42/escpos-php`. 80mm paper layout (48 chars, Font A), bold/double-height headers, centered section titles, auto-cut between sections. Two-level API: `printAll`/`printSection` (manage lifecycle) and `formatAll`/`formatSection` (for testing with DummyPrintConnector).
 
-### Phase 5: Print Agent System ✅
+### Phase 5: Print Agent System ✅ (later refactored)
 
-Built Node.js print agent (`print-agent/`) connecting via WebSocket (Laravel Reverb, Pusher protocol). Cloud-side: custom Bearer token auth middleware, `PrintJobCreated` broadcast event on `private-agent.{agentId}` channel, REST API for job status updates with state machine (`pending → sent → completed/failed`). Agent-side: sequential job queue, auto-reconnect, ESC/POS translation via `node-thermal-printer`, systemd service for Pi deployment. Agent created via `php artisan make:print-agent`.
+Originally built a Node.js print agent connecting via WebSocket (Laravel Reverb). This was later replaced in the self-hosted refactor (see below).
 
-### Phase 6: Agent Management UI
+### Phase 6: Printer Management UI ✅ (later refactored)
 
-**Goal:** Manage print agents from the web UI instead of only via artisan commands.
+Originally built to manage print agents. Later refactored to manage printers directly (see below).
 
-*Design pending — this is the current phase.*
+### Self-Hosted Refactor ✅
+
+Replaced the two-part architecture (cloud app + Raspberry Pi print agent) with a single self-hosted app. The app now runs on the local server and prints directly to network printers via TCP. Key changes: removed Node.js print agent, WebSocket/Reverb infrastructure, and broadcast events. Added `Printer` model (name, ip_address, port, paper_width), `NetworkPrintConnector` for direct TCP printing, and updated `PrinterController` to manage printers with add/delete/set-default/test-print. Print jobs are now synchronous (completed/failed, no intermediate states).
 
 ### Phase 7: Polish & Quality of Life
 
@@ -96,7 +81,7 @@ Built Node.js print agent (`print-agent/`) connecting via WebSocket (Laravel Rev
 ## Print Job State Machine
 
 ```
-pending → sent (agent received via WebSocket) → completed / failed
+completed / failed (synchronous — no intermediate states)
 ```
 
 ## Hardware Shopping List
