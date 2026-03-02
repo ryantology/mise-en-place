@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Recipe;
+use Mike42\Escpos\EscposImage;
 use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
 use Mike42\Escpos\PrintConnectors\PrintConnector;
 use Mike42\Escpos\Printer;
@@ -17,6 +18,23 @@ class ReceiptFormatterService
         80 => [false => 42, true => 48],
         58 => [false => 30, true => 36],
     ];
+
+    // Printable width in dots at 203 DPI
+    private const PAPER_DOTS = [80 => 576, 58 => 384];
+
+    // Font size in points that matches ESC/POS Font A height (~24 dots)
+    private const CJK_FONT_SIZE = 22;
+
+    private const CJK_FONT_CANDIDATES = [
+        '/System/Library/Fonts/STHeiti Medium.ttc',                     // macOS
+        '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',      // Debian/Ubuntu
+        '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',           // Fedora/RHEL
+        '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',      // Alt Debian path
+    ];
+
+    private ?string $cjkFontPath = null;
+
+    private bool $cjkFontResolved = false;
 
     public static function lineWidth(int $paperWidthMm, bool $condensed = false): int
     {
@@ -122,14 +140,14 @@ class ReceiptFormatterService
 
             $label = self::SECTION_LABELS[$category] ?? strtoupper($category);
             $printer->setEmphasis(true);
-            $printer->text($label."\n");
+            $this->printText($printer, $label."\n");
             $printer->setEmphasis(false);
 
             foreach ($items as $item) {
                 $quantity = $item['quantity'] ?? '';
                 $name = $item['item'] ?? '';
                 $line = $this->formatIngredientLine($quantity, $name);
-                $printer->text($line."\n");
+                $this->printText($printer, $line."\n");
             }
         }
 
@@ -161,7 +179,7 @@ class ReceiptFormatterService
             // Dry ingredients first
             foreach ($group['dry'] ?? [] as $item) {
                 $line = $this->formatMiseLine($item);
-                $printer->text($line."\n");
+                $this->printText($printer, $line."\n");
             }
 
             // Visual separator between dry and wet if both present
@@ -172,7 +190,7 @@ class ReceiptFormatterService
             // Wet ingredients
             foreach ($group['wet'] ?? [] as $item) {
                 $line = $this->formatMiseLine($item);
-                $printer->text($line."\n");
+                $this->printText($printer, $line."\n");
             }
         }
 
@@ -196,7 +214,7 @@ class ReceiptFormatterService
             $instruction = $step['instruction'] ?? '';
 
             $printer->setEmphasis(true);
-            $printer->text($stepNum.".\n");
+            $this->printText($printer, $stepNum.".\n");
             $printer->setEmphasis(false);
 
             $this->printWrapped($printer, $instruction, 3);
@@ -227,7 +245,7 @@ class ReceiptFormatterService
         $printer->setTextSize(2, 2);
         $printer->setEmphasis(true);
 
-        $this->printWrapped($printer, $title, 0, (int) ($this->lineWidth / 2));
+        $this->printWrapped($printer, $title, 0, (int) ($this->lineWidth / 2), 2);
 
         $printer->setTextSize(1, 1);
         $printer->setEmphasis(false);
@@ -247,7 +265,7 @@ class ReceiptFormatterService
         $this->printSeparator($printer, '=');
         $printer->setJustification(Printer::JUSTIFY_CENTER);
         $printer->setEmphasis(true);
-        $printer->text($title."\n");
+        $this->printText($printer, $title."\n");
         $printer->setEmphasis(false);
         $printer->setJustification(Printer::JUSTIFY_LEFT);
         $this->printSeparator($printer, '=');
@@ -282,7 +300,7 @@ class ReceiptFormatterService
         return $line;
     }
 
-    private function printWrapped(Printer $printer, string $text, int $indent = 0, int $maxWidth = 0): void
+    private function printWrapped(Printer $printer, string $text, int $indent = 0, int $maxWidth = 0, int $scale = 1): void
     {
         if ($maxWidth === 0) {
             $maxWidth = $this->lineWidth;
@@ -294,8 +312,8 @@ class ReceiptFormatterService
         $prefix = str_repeat(' ', $indent);
 
         foreach ($words as $word) {
-            if ($current !== '' && mb_strlen($current.' '.$word) > $available) {
-                $printer->text($prefix.$current."\n");
+            if ($current !== '' && mb_strwidth($current.' '.$word) > $available) {
+                $this->printText($printer, $prefix.$current."\n", $scale);
                 $current = $word;
             } else {
                 $current = $current !== '' ? $current.' '.$word : $word;
@@ -303,7 +321,93 @@ class ReceiptFormatterService
         }
 
         if ($current !== '') {
-            $printer->text($prefix.$current."\n");
+            $this->printText($printer, $prefix.$current."\n", $scale);
         }
+    }
+
+    /**
+     * Print text, rendering CJK characters as bitmap images via GD.
+     */
+    private function printText(Printer $printer, string $text, int $scale = 1): void
+    {
+        if ($this->containsCjk($text) && $this->getCjkFontPath()) {
+            $this->printTextAsImage($printer, $text, $scale);
+        } else {
+            $printer->text($text);
+        }
+    }
+
+    /**
+     * Render text to a bitmap image and print it.
+     */
+    private function printTextAsImage(Printer $printer, string $text, int $scale = 1): void
+    {
+        $text = rtrim($text, "\n");
+        if ($text === '') {
+            $printer->feed(1);
+
+            return;
+        }
+
+        $fontSize = self::CJK_FONT_SIZE * $scale;
+        $maxWidthPx = $this->paperDotsWidth();
+        $font = $this->getCjkFontPath();
+
+        $bbox = imagettfbbox($fontSize, 0, $font, $text);
+        $textWidth = abs($bbox[2] - $bbox[0]) + 10;
+        $textHeight = abs($bbox[7] - $bbox[1]) + 10;
+
+        $imgWidth = min($textWidth, $maxWidthPx);
+        $imgHeight = $textHeight;
+
+        $img = imagecreate($imgWidth, $imgHeight);
+        imagecolorallocate($img, 255, 255, 255);
+        $black = imagecolorallocate($img, 0, 0, 0);
+
+        $yBaseline = abs($bbox[7]) + 5;
+        imagettftext($img, $fontSize, 0, 5, $yBaseline, $black, $font, $text);
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'cjk_').'.png';
+        imagepng($img, $tmpFile);
+        imagedestroy($img);
+
+        try {
+            $escposImg = EscposImage::load($tmpFile);
+            $printer->bitImage($escposImg);
+        } finally {
+            @unlink($tmpFile);
+        }
+    }
+
+    private function containsCjk(string $text): bool
+    {
+        return (bool) preg_match('/[\x{2E80}-\x{9FFF}\x{F900}-\x{FAFF}\x{AC00}-\x{D7AF}]/u', $text);
+    }
+
+    private function getCjkFontPath(): ?string
+    {
+        if ($this->cjkFontResolved) {
+            return $this->cjkFontPath;
+        }
+
+        $this->cjkFontResolved = true;
+
+        foreach (self::CJK_FONT_CANDIDATES as $path) {
+            if (file_exists($path)) {
+                $this->cjkFontPath = $path;
+
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    private function paperDotsWidth(): int
+    {
+        // Derive paper width from line width: >40 chars = 80mm, else 58mm
+        $paperMm = $this->lineWidth > 40 ? 80 : 58;
+
+        return self::PAPER_DOTS[$paperMm] ?? 576;
     }
 }
