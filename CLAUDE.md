@@ -179,8 +179,13 @@ When you need documentation for external libraries (Laravel, Vue, Inertia.js, Ta
 
 ## Git Workflow
 
+### ⚠️ NEVER COMMIT TO MAIN — NO EXCEPTIONS ⚠️
+
+**Before making ANY commit, verify you are NOT on the `main` branch.** Run `git branch --show-current` and confirm the branch name is NOT `main`. If you are on `main`, create a new branch FIRST. There are absolutely zero scenarios where committing directly to `main` is acceptable.
+
 - The `main` branch is protected. All changes require a pull request.
-- Never commit directly to `main`. Always create a branch and open a PR.
+- **NEVER commit directly to `main`.** Always create a branch and open a PR.
+- Before ANY `git commit`, run `git branch --show-current` and abort if on `main`.
 - Feature branches: `feature/<short-description>` (e.g., `feature/receipt-preview`)
 - Bugfix branches: `bugfix/<short-description>` (e.g., `bugfix/scraper-json-ld-array`)
 
