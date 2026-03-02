@@ -133,7 +133,7 @@ class RecipeController extends Controller
         ]);
 
         try {
-            $lineWidth = ReceiptFormatterService::lineWidthForPaper($printer->paper_width);
+            $lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed);
             $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
 
             $printJob->update([
