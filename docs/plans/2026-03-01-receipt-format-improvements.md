@@ -4,22 +4,22 @@
 
 **Goal:** Fix receipt formatting (correct line widths, preview replaces page, QR codes at bottom of receipts)
 
-**Architecture:** Add `font` column to Printer model to derive correct line width from font + paper width lookup table. Update ReceiptFormatterService to set the ESC/POS font and use derived widths. Restructure Show.vue so preview replaces recipe cards. Add QR codes via native ESC/POS `qrCode()` on physical receipts and a JS library for web preview.
+**Architecture:** Add `condensed` boolean to Printer model to derive correct line width from paper width + condensed mode. Condensed mode is a physical printer DIP switch setting; font selection (A/B) is a separate print-time concern via ESC/POS. Restructure Show.vue so preview replaces recipe cards. Add QR codes via native ESC/POS `qrCode()` on physical receipts and a JS library for web preview.
 
-**Tech Stack:** Laravel 12, Vue 3, mike42/escpos-php (`Printer::setFont()`, `Printer::qrCode()`), qrcode npm package
+**Tech Stack:** Laravel 12, Vue 3, mike42/escpos-php (`Printer::qrCode()`), qrcode npm package
 
 ---
 
-### Task 1: Add `font` column to printers table
+### Task 1: Add `condensed` column to printers table
 
 **Files:**
-- Create: `database/migrations/2026_03_01_120000_add_font_to_printers_table.php`
+- Create: `database/migrations/YYYY_MM_DD_HHMMSS_add_condensed_to_printers_table.php`
 - Modify: `app/Models/Printer.php`
 
 **Step 1: Create migration**
 
 ```bash
-php artisan make:migration add_font_to_printers_table
+php artisan make:migration add_condensed_to_printers_table
 ```
 
 Then edit the migration:
@@ -28,14 +28,14 @@ Then edit the migration:
 public function up(): void
 {
     Schema::table('printers', function (Blueprint $table) {
-        $table->string('font', 1)->default('A')->after('paper_width');
+        $table->boolean('condensed')->default(false)->after('paper_width');
     });
 }
 
 public function down(): void
 {
     Schema::table('printers', function (Blueprint $table) {
-        $table->dropColumn('font');
+        $table->dropColumn('condensed');
     });
 }
 ```
@@ -48,12 +48,12 @@ php artisan migrate
 
 **Step 3: Update Printer model**
 
-In `app/Models/Printer.php`, add `'font'` to the `$fillable` array.
+In `app/Models/Printer.php`, add `'condensed'` to the `$fillable` array, and add `'condensed' => 'boolean'` to the `casts()` method.
 
 **Step 4: Commit**
 
 ```bash
-git add -A && git commit -m "Add font column to printers table"
+git add -A && git commit -m "Add condensed column to printers table"
 ```
 
 ---
@@ -69,24 +69,24 @@ git add -A && git commit -m "Add font column to printers table"
 In `tests/Unit/ReceiptFormatterServiceTest.php`, replace `test_format_uses_default_line_width_of_48` and `test_format_supports_custom_line_width` with tests against the new `lineWidth()` method:
 
 ```php
-public function test_line_width_returns_42_for_80mm_font_a(): void
+public function test_line_width_returns_42_for_80mm_normal(): void
 {
-    $this->assertEquals(42, ReceiptFormatterService::lineWidth(80, 'A'));
+    $this->assertEquals(42, ReceiptFormatterService::lineWidth(80, false));
 }
 
-public function test_line_width_returns_56_for_80mm_font_b(): void
+public function test_line_width_returns_48_for_80mm_condensed(): void
 {
-    $this->assertEquals(56, ReceiptFormatterService::lineWidth(80, 'B'));
+    $this->assertEquals(48, ReceiptFormatterService::lineWidth(80, true));
 }
 
-public function test_line_width_returns_30_for_58mm_font_a(): void
+public function test_line_width_returns_30_for_58mm_normal(): void
 {
-    $this->assertEquals(30, ReceiptFormatterService::lineWidth(58, 'A'));
+    $this->assertEquals(30, ReceiptFormatterService::lineWidth(58, false));
 }
 
-public function test_line_width_returns_40_for_58mm_font_b(): void
+public function test_line_width_returns_36_for_58mm_condensed(): void
 {
-    $this->assertEquals(40, ReceiptFormatterService::lineWidth(58, 'B'));
+    $this->assertEquals(36, ReceiptFormatterService::lineWidth(58, true));
 }
 
 public function test_format_uses_correct_default_line_width(): void
@@ -94,9 +94,24 @@ public function test_format_uses_correct_default_line_width(): void
     $recipe = $this->makeRecipe();
     $output = $this->renderSection($recipe, 'shopping_list');
 
-    // Default is 42 (Font A, 80mm)
+    // Default is 42 (80mm, normal/non-condensed)
     $this->assertStringContainsString(str_repeat('=', 42), $output);
     $this->assertStringNotContainsString(str_repeat('=', 48), $output);
+}
+
+public function test_format_supports_custom_line_width(): void
+{
+    $recipe = $this->makeRecipe();
+    $connector = new DummyPrintConnector;
+    $printer = new Printer($connector);
+
+    $this->formatter->formatSection($printer, $recipe, 'shopping_list', 30);
+
+    $output = $connector->getData();
+    $printer->close();
+
+    $this->assertStringContainsString(str_repeat('=', 30), $output);
+    $this->assertStringNotContainsString(str_repeat('=', 42), $output);
 }
 ```
 
@@ -106,7 +121,7 @@ public function test_format_uses_correct_default_line_width(): void
 php artisan test tests/Unit/ReceiptFormatterServiceTest.php
 ```
 
-Expected: multiple failures since `lineWidth()` doesn't exist yet and default is still 48.
+Expected: failures since `lineWidth()` doesn't exist yet and default is still 48.
 
 **Step 3: Implement the changes in ReceiptFormatterService**
 
@@ -117,14 +132,14 @@ In `app/Services/ReceiptFormatterService.php`:
 
 ```php
 private const LINE_WIDTHS = [
-    80 => ['A' => 42, 'B' => 56],
-    58 => ['A' => 30, 'B' => 40],
+    80 => [false => 42, true => 48],
+    58 => [false => 30, true => 36],
 ];
 
-public static function lineWidth(int $paperWidthMm, string $font = 'A'): int
+public static function lineWidth(int $paperWidthMm, bool $condensed = false): int
 {
-    return self::LINE_WIDTHS[$paperWidthMm][$font]
-        ?? self::LINE_WIDTHS[80][$font]
+    return self::LINE_WIDTHS[$paperWidthMm][$condensed]
+        ?? self::LINE_WIDTHS[80][$condensed]
         ?? 42;
 }
 ```
@@ -132,21 +147,6 @@ public static function lineWidth(int $paperWidthMm, string $font = 'A'): int
 3. Delete the old `lineWidthForPaper()` method.
 
 4. Update all public method signatures — change default `$lineWidth` parameter from 48 to 42 in `printToNetwork()`, `printAll()`, `printSection()`, `formatAll()`, `formatSection()`.
-
-5. Add a `private string $font = 'A'` property and a font-setting step. Update `formatAll()` and `formatSection()` to accept a font parameter and call `$printer->setFont()`:
-
-```php
-public function formatAll(Printer $printer, Recipe $recipe, int $lineWidth = 42, string $font = 'A'): void
-{
-    $this->lineWidth = $lineWidth;
-    $this->font = $font;
-    $printer->setFont($font === 'B' ? Printer::FONT_B : Printer::FONT_A);
-
-    // ... rest unchanged
-}
-```
-
-Apply the same pattern to `formatSection()`. Thread the `$font` parameter through `printToNetwork()`, `printAll()`, and `printSection()`.
 
 **Step 4: Run tests to verify they pass**
 
@@ -157,7 +157,7 @@ php artisan test tests/Unit/ReceiptFormatterServiceTest.php
 **Step 5: Commit**
 
 ```bash
-git add -A && git commit -m "Derive line width from font and paper width"
+git add -A && git commit -m "Derive line width from paper width and condensed mode"
 ```
 
 ---
@@ -178,8 +178,8 @@ $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineW
 
 With:
 ```php
-$lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->font);
-$formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth, $printer->font);
+$lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed);
+$formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
 ```
 
 **Step 2: Update PrinterController::testPrint()**
@@ -195,71 +195,65 @@ php artisan test
 **Step 4: Commit**
 
 ```bash
-git add -A && git commit -m "Update controllers to use font-aware line width"
+git add -A && git commit -m "Update controllers to use condensed-aware line width"
 ```
 
 ---
 
-### Task 4: Update Printer management UI with font selector
+### Task 4: Update Printer management UI with condensed toggle
 
 **Files:**
 - Modify: `resources/js/Pages/Printers/Index.vue`
 - Modify: `app/Http/Controllers/PrinterController.php:45-66` (the `store` method)
 
-**Step 1: Add font to the form and validation**
+**Step 1: Add condensed to the form and validation**
 
-In `PrinterController::store()`, add font to validation:
+In `PrinterController::store()`, add condensed to validation:
 
 ```php
-'font' => 'nullable|string|in:A,B',
+'condensed' => 'nullable|boolean',
 ```
 
 And to the create call:
 
 ```php
-'font' => $validated['font'] ?? 'A',
+'condensed' => $validated['condensed'] ?? false,
 ```
 
-**Step 2: Add font field to Printers/Index.vue**
+**Step 2: Add condensed field to Printers/Index.vue**
 
-Add `font: 'A'` to the `useForm` call.
+Add `condensed: false` to the `useForm` call.
 
-In the dialog form, add a font selector next to the paper width dropdown (in the same `grid-cols-2` row, or add a third column). Use a `<select>` element:
+In the dialog form, add a checkbox or toggle for condensed mode in the grid section:
 
 ```html
 <div class="space-y-2">
-    <Label for="printer-font">Font</Label>
+    <Label for="printer-condensed">Character Pitch</Label>
     <select
-        id="printer-font"
-        v-model="form.font"
+        id="printer-condensed"
+        v-model="form.condensed"
         class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
-        <option value="A">Font A (standard)</option>
-        <option value="B">Font B (compact)</option>
+        <option :value="false">Normal</option>
+        <option :value="true">Condensed</option>
     </select>
 </div>
 ```
 
-Also display the font in the printer card info line, next to paper width:
+Also display condensed status in the printer card info line:
 
 ```html
-<span class="ml-2">Font {{ printer.font }}</span>
+<span v-if="printer.condensed" class="ml-2">Condensed</span>
 ```
 
-**Step 3: Update PrinterController::index()** to include `font` in the mapped data.
+**Step 3: Update PrinterController::index()** to include `condensed` in the mapped data.
 
-Add `'font' => $printer->font,` to the map closure.
+Add `'condensed' => $printer->condensed,` to the map closure.
 
-**Step 4: Run dev server and verify the form works**
-
-```bash
-php artisan serve & npm run dev
-```
-
-**Step 5: Commit**
+**Step 4: Commit**
 
 ```bash
-git add -A && git commit -m "Add font selector to printer management UI"
+git add -A && git commit -m "Add condensed mode toggle to printer management UI"
 ```
 
 ---
@@ -287,11 +281,7 @@ Move the preview from below the grid to replace it. Change the recipe card grid:
 
 Delete the old `<!-- Receipt Preview -->` block at the bottom of the template (lines 230-236).
 
-**Step 2: Verify in browser**
-
-Click "Print Preview" — recipe cards should disappear, receipt preview should appear in their place. Click "Hide Preview" — cards return.
-
-**Step 3: Commit**
+**Step 2: Commit**
 
 ```bash
 git add -A && git commit -m "Print preview replaces page content instead of appending"
@@ -315,7 +305,7 @@ public function show(Recipe $recipe): Response
 {
     $printer = Printer::where('is_default', true)->first() ?? Printer::first();
     $lineWidth = $printer
-        ? ReceiptFormatterService::lineWidth($printer->paper_width, $printer->font)
+        ? ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed)
         : 42;
 
     return Inertia::render('Recipes/Show', [
@@ -327,8 +317,6 @@ public function show(Recipe $recipe): Response
     ]);
 }
 ```
-
-Add the `Printer` import at the top of RecipeController if not already present (it already is).
 
 **Step 2: Accept lineWidth prop in Show.vue**
 
@@ -359,7 +347,7 @@ const props = defineProps({
 });
 ```
 
-Update all references from `LINE_WIDTH` to `props.lineWidth`. The `center()`, `separator()`, and `wrapText()` functions use it — pass it in or reference the prop directly.
+Update all references from `LINE_WIDTH` to `props.lineWidth`. The `center()`, `separator()`, and `wrapText()` functions reference it directly.
 
 **Step 4: Fix container width to match line width**
 
@@ -374,11 +362,7 @@ Replace the hardcoded `max-w-[380px]` class with a dynamic style binding that us
 
 The `+ 2` accounts for the `px-3` padding at this font size. Adjust as needed — the goal is that a line of exactly `lineWidth` characters fits on one line without wrapping.
 
-**Step 5: Verify in browser**
-
-Separator lines should no longer wrap in the preview.
-
-**Step 6: Commit**
+**Step 5: Commit**
 
 ```bash
 git add -A && git commit -m "Pass derived line width to receipt preview"
@@ -437,7 +421,7 @@ private function printQrCode(Printer $printer, ?string $url): void
 }
 ```
 
-In each render method (`renderShoppingList`, `renderMiseEnPlace`, `renderCookingSteps`), call `$this->printQrCode($printer, $recipe->source_url);` after the closing `=` separator and `feed(2)`, right before the method returns. The `source_url` needs to be threaded through — currently `renderMiseEnPlace` and `renderCookingSteps` don't receive it. The simplest fix: all three render methods already receive the `$recipe` object, so just access `$recipe->source_url` directly.
+In each render method (`renderShoppingList`, `renderMiseEnPlace`, `renderCookingSteps`), call `$this->printQrCode($printer, $recipe->source_url);` after the closing `=` separator and `feed(2)`, right before the method returns. All three render methods already receive the `$recipe` object, so access `$recipe->source_url` directly.
 
 **Step 4: Run tests**
 
@@ -502,11 +486,7 @@ In each receipt section, add the QR code after the closing `=` separator and bef
 
 Place this block in all three sections (shopping list, mise en place, cooking steps) — right after the closing `{{ separator('=') }}` div and before the cut indicator div.
 
-**Step 4: Verify in browser**
-
-QR codes should appear centered at the bottom of each receipt section in the preview.
-
-**Step 5: Commit**
+**Step 4: Commit**
 
 ```bash
 git add -A && git commit -m "Add QR code to receipt web preview"
