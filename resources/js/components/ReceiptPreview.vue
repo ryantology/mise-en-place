@@ -17,11 +17,6 @@ const props = defineProps({
     },
 });
 
-function center(text) {
-    const pad = Math.max(0, Math.floor((props.lineWidth - text.length) / 2));
-    return ' '.repeat(pad) + text;
-}
-
 function separator(char = '-') {
     return char.repeat(props.lineWidth);
 }
