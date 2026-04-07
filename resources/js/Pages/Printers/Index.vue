@@ -38,6 +38,37 @@ function createPrinter() {
     });
 }
 
+// Edit Printer dialog
+const showEditDialog = ref(false);
+const editingPrinter = ref(null);
+const editForm = useForm({
+    name: '',
+    ip_address: '',
+    port: 9100,
+    paper_width: 80,
+    condensed: false,
+});
+
+function openEditDialog(printer) {
+    editingPrinter.value = printer;
+    editForm.name = printer.name;
+    editForm.ip_address = printer.ip_address;
+    editForm.port = printer.port;
+    editForm.paper_width = printer.paper_width;
+    editForm.condensed = printer.condensed;
+    showEditDialog.value = true;
+}
+
+function updatePrinter() {
+    editForm.put(`/printers/${editingPrinter.value.id}`, {
+        onSuccess: () => {
+            editForm.reset();
+            showEditDialog.value = false;
+            editingPrinter.value = null;
+        },
+    });
+}
+
 // Expanded jobs tracking
 const expandedPrinters = ref({});
 
@@ -136,6 +167,13 @@ function statusColor(status) {
                                 @click="testPrint(printer)"
                             >
                                 {{ testingPrint === printer.id ? 'Printing...' : 'Test Print' }}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                @click="openEditDialog(printer)"
+                            >
+                                Edit
                             </Button>
                             <Button
                                 variant="outline"
@@ -277,6 +315,96 @@ function statusColor(status) {
                         </Button>
                         <Button type="submit" :disabled="form.processing">
                             {{ form.processing ? 'Adding...' : 'Add Printer' }}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+
+        <!-- Edit Printer Dialog -->
+        <Dialog v-model:open="showEditDialog">
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Edit Printer</DialogTitle>
+                    <DialogDescription>
+                        Update printer settings.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form @submit.prevent="updatePrinter">
+                    <div class="space-y-4 py-4">
+                        <div class="space-y-2">
+                            <Label for="edit-printer-name">Name</Label>
+                            <Input
+                                id="edit-printer-name"
+                                v-model="editForm.name"
+                                placeholder="e.g. Kitchen Printer"
+                                :class="{ 'border-red-500': editForm.errors.name }"
+                            />
+                            <p v-if="editForm.errors.name" class="text-sm text-red-600">
+                                {{ editForm.errors.name }}
+                            </p>
+                        </div>
+
+                        <div class="space-y-2">
+                            <Label for="edit-printer-ip">IP Address</Label>
+                            <Input
+                                id="edit-printer-ip"
+                                v-model="editForm.ip_address"
+                                placeholder="e.g. 192.168.1.50"
+                                :class="{ 'border-red-500': editForm.errors.ip_address }"
+                            />
+                            <p v-if="editForm.errors.ip_address" class="text-sm text-red-600">
+                                {{ editForm.errors.ip_address }}
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-4">
+                            <div class="space-y-2">
+                                <Label for="edit-printer-port">Port</Label>
+                                <Input
+                                    id="edit-printer-port"
+                                    v-model.number="editForm.port"
+                                    type="number"
+                                    :class="{ 'border-red-500': editForm.errors.port }"
+                                />
+                                <p v-if="editForm.errors.port" class="text-sm text-red-600">
+                                    {{ editForm.errors.port }}
+                                </p>
+                            </div>
+
+                            <div class="space-y-2">
+                                <Label for="edit-printer-paper">Paper Width</Label>
+                                <select
+                                    id="edit-printer-paper"
+                                    v-model.number="editForm.paper_width"
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                >
+                                    <option :value="80">80mm (standard)</option>
+                                    <option :value="58">58mm (narrow)</option>
+                                </select>
+                            </div>
+
+                            <div class="space-y-2">
+                                <Label for="edit-printer-pitch">Character Pitch</Label>
+                                <select
+                                    id="edit-printer-pitch"
+                                    v-model="editForm.condensed"
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                >
+                                    <option :value="false">Normal</option>
+                                    <option :value="true">Condensed</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button type="button" variant="outline" @click="showEditDialog = false">
+                            Cancel
+                        </Button>
+                        <Button type="submit" :disabled="editForm.processing">
+                            {{ editForm.processing ? 'Saving...' : 'Save Changes' }}
                         </Button>
                     </DialogFooter>
                 </form>

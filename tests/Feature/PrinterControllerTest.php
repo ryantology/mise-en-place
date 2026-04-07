@@ -183,6 +183,69 @@ class PrinterControllerTest extends TestCase
         $response->assertSessionHasErrors('paper_width');
     }
 
+    public function test_update_printer(): void
+    {
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'port' => 9100,
+            'is_default' => true,
+        ]);
+
+        $response = $this->put("/printers/{$printer->id}", [
+            'name' => 'Office Printer',
+            'ip_address' => '192.168.1.100',
+            'port' => 9200,
+            'paper_width' => 58,
+            'condensed' => true,
+        ]);
+
+        $response->assertRedirect('/printers');
+        $this->assertDatabaseHas('printers', [
+            'id' => $printer->id,
+            'name' => 'Office Printer',
+            'ip_address' => '192.168.1.100',
+            'port' => 9200,
+            'paper_width' => 58,
+            'condensed' => true,
+        ]);
+    }
+
+    public function test_update_printer_validates_ip_address(): void
+    {
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
+
+        $response = $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'ip_address' => 'not-an-ip',
+        ]);
+
+        $response->assertSessionHasErrors('ip_address');
+    }
+
+    public function test_update_printer_does_not_change_default_status(): void
+    {
+        $printer = Printer::create([
+            'name' => 'Kitchen Printer',
+            'ip_address' => '192.168.1.50',
+            'is_default' => true,
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Updated Name',
+            'ip_address' => '192.168.1.100',
+        ]);
+
+        $this->assertDatabaseHas('printers', [
+            'id' => $printer->id,
+            'is_default' => true,
+        ]);
+    }
+
     public function test_delete_printer(): void
     {
         $printer = Printer::create([
