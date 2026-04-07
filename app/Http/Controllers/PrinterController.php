@@ -68,6 +68,28 @@ class PrinterController extends Controller
             ->with('success', 'Printer added.');
     }
 
+    public function update(Request $request, Printer $printer): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'ip_address' => 'required|ip',
+            'port' => 'nullable|integer|min:1|max:65535',
+            'paper_width' => 'nullable|integer|in:58,80',
+            'condensed' => 'nullable|boolean',
+        ]);
+
+        $printer->update([
+            'name' => $validated['name'],
+            'ip_address' => $validated['ip_address'],
+            'port' => $validated['port'] ?? 9100,
+            'paper_width' => $validated['paper_width'] ?? 80,
+            'condensed' => $validated['condensed'] ?? false,
+        ]);
+
+        return redirect()->route('printers.index')
+            ->with('success', 'Printer updated.');
+    }
+
     public function destroy(Printer $printer): RedirectResponse
     {
         $printer->delete();
