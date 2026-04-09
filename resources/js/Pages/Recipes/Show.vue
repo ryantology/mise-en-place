@@ -83,9 +83,9 @@ function deleteRecipe() {
                         >
                             Source <ExternalLink class="size-3" />
                         </a>
-                        <span v-if="recipe.parsed_data?.servings">{{ recipe.parsed_data.servings }}</span>
-                        <span v-if="recipe.parsed_data?.prep_time">Prep: {{ recipe.parsed_data.prep_time }}</span>
-                        <span v-if="recipe.parsed_data?.cook_time">Cook: {{ recipe.parsed_data.cook_time }}</span>
+                        <span v-if="recipe.servings">{{ recipe.servings }}</span>
+                        <span v-if="recipe.prep_time">Prep: {{ recipe.prep_time }}</span>
+                        <span v-if="recipe.cook_time">Cook: {{ recipe.cook_time }}</span>
                     </div>
                 </div>
                 <div class="flex gap-2 shrink-0">
