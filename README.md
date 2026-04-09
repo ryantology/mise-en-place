@@ -34,8 +34,8 @@ The three sections follow the culinary concept of *mise en place* ("everything i
 - Composer
 - Node.js 18+ (for building frontend assets)
 - SQLite
-- An [Anthropic API key](https://console.anthropic.com/) for recipe parsing
-- A network-connected ESC/POS thermal printer (optional - the app works without one)
+- An [Anthropic API key](https://platform.claude.com/) for recipe parsing
+- A network-connected ESC/POS thermal printer (optional but pretty much the whole point)
 
 ### Self-Hosting on a Raspberry Pi
 
