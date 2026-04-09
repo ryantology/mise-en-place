@@ -1,59 +1,175 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Mise En Place
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A self-hosted recipe formatting tool that scrapes recipes from URLs, uses AI to restructure them into three clean sections (Shopping List, Mise En Place, Cooking Steps), and prints each section to a thermal receipt printer with auto-cut between sections.
 
-## About Laravel
+Built for home cooks who want organized, glanceable recipe printouts without ads, life stories, or cluttered formatting.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## How It Works
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+1. **Paste a recipe URL** - the app scrapes the page and extracts recipe data (JSON-LD, microdata, or DOM parsing)
+2. **AI formats the recipe** - Claude restructures the ingredients and instructions into three sections optimized for cooking workflow
+3. **Print to thermal printer** - each section prints as a separate receipt with auto-cut, so you can pin them where you need them
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+The three sections follow the culinary concept of *mise en place* ("everything in its place"):
 
-## Learning Laravel
+- **Shopping List** - everything you need to buy, grouped by category
+- **Mise En Place** - prep work before cooking (chopping, measuring, preheating)
+- **Cooking Steps** - streamlined instructions for the actual cooking
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## Screenshots
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+*Coming soon*
 
-## Laravel Sponsors
+## Requirements
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+- PHP 8.3+
+- Composer
+- Node.js 18+ (for building frontend assets)
+- SQLite
+- An [Anthropic API key](https://console.anthropic.com/) for recipe parsing
+- A network-connected ESC/POS thermal printer (optional - the app works without one)
 
-### Premium Partners
+### Recommended Printer
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Epson TM-T88 series (TM-T88V or TM-T88VI) connected via Ethernet. The app communicates directly over TCP on port 9100. Any ESC/POS compatible thermal printer with a network interface should work.
+
+## Installation
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/your-username/mise-en-place.git
+cd mise-en-place
+```
+
+### 2. Install dependencies
+
+```bash
+composer install
+npm install
+```
+
+### 3. Configure environment
+
+```bash
+cp .env.example .env
+php artisan key:generate
+```
+
+Edit `.env` and add your Anthropic API key:
+
+```
+ANTHROPIC_API_KEY=your-api-key-here
+```
+
+### 4. Set up the database
+
+```bash
+touch database/database.sqlite
+php artisan migrate
+```
+
+### 5. Build frontend assets
+
+```bash
+npm run build
+```
+
+### 6. Start the application
+
+```bash
+php artisan serve
+```
+
+Visit `http://localhost:8000` in your browser.
+
+For development with hot-reload:
+
+```bash
+# In one terminal
+php artisan serve
+
+# In another terminal
+npm run dev
+```
+
+Or use the built-in dev script that runs both concurrently:
+
+```bash
+composer run dev
+```
+
+## Printer Setup
+
+1. Connect your thermal printer to the same network as the server
+2. Find the printer's IP address (check the printer's network settings or your router's DHCP table)
+3. Open the app and navigate to **Printers**
+4. Click **Add Printer** and enter the name, IP address, and port (default: 9100)
+5. Use **Test Print** to verify the connection
+
+The app supports both 80mm and 58mm paper widths.
+
+## Self-Hosting on a Raspberry Pi
+
+Mise En Place is designed to run on a Raspberry Pi or similar low-power server on your home network.
+
+### Quick setup
+
+```bash
+# Install PHP and required extensions
+sudo apt install php php-sqlite3 php-xml php-curl php-mbstring composer
+
+# Clone and install
+git clone https://github.com/your-username/mise-en-place.git
+cd mise-en-place
+composer install --no-dev
+npm install && npm run build
+
+# Configure
+cp .env.example .env
+php artisan key:generate
+# Edit .env with your ANTHROPIC_API_KEY
+
+# Set up database
+touch database/database.sqlite
+php artisan migrate
+
+# Start the server (accessible from your local network)
+php artisan serve --host=0.0.0.0
+```
+
+### Running as a service
+
+Create a systemd service to keep the app running:
+
+```bash
+sudo tee /etc/systemd/system/mise-en-place.service << 'EOF'
+[Unit]
+Description=Mise En Place
+After=network.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/mise-en-place
+ExecStart=/usr/bin/php artisan serve --host=0.0.0.0 --port=8000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl enable mise-en-place
+sudo systemctl start mise-en-place
+```
+
+### Remote access with Cloudflare Tunnel (optional)
+
+To access the app from outside your local network, you can set up a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). See [docs/deployment.md](docs/deployment.md) for detailed instructions.
 
 ## Contributing
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Contributions are welcome. Please open an issue to discuss what you'd like to change before submitting a pull request.
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+This project is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
