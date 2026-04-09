@@ -30,6 +30,9 @@
 # Claude Code
 .claude/settings.local.json
 
+# Superpowers
+.superpowers/
+
 # Testing
 .phpunit.result.cache
 
