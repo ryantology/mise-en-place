@@ -10,12 +10,21 @@ class Recipe extends Model
     protected $fillable = [
         'title',
         'source_url',
+        'servings',
+        'prep_time',
+        'cook_time',
         'original_html',
         'raw_text',
         'parsed_data',
         'shopping_list',
         'mise_en_place',
         'cooking_steps',
+    ];
+
+    protected $hidden = [
+        'parsed_data',
+        'original_html',
+        'raw_text',
     ];
 
     protected function casts(): array

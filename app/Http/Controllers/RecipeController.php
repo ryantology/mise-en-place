@@ -63,6 +63,9 @@ class RecipeController extends Controller
         $recipe = Recipe::create([
             'title' => $parsed['title'],
             'source_url' => $validated['url'],
+            'servings' => $parsed['servings'],
+            'prep_time' => $parsed['prep_time'],
+            'cook_time' => $parsed['cook_time'],
             'original_html' => $scraped['original_html'],
             'raw_text' => $scraped['raw_text'],
             'parsed_data' => $parsed,
@@ -86,7 +89,9 @@ class RecipeController extends Controller
                 'id',
                 'title',
                 'source_url',
-                'parsed_data',
+                'servings',
+                'prep_time',
+                'cook_time',
                 'shopping_list',
                 'mise_en_place',
                 'cooking_steps',
@@ -119,6 +124,9 @@ class RecipeController extends Controller
 
         $recipe->update([
             'title' => $parsed['title'],
+            'servings' => $parsed['servings'],
+            'prep_time' => $parsed['prep_time'],
+            'cook_time' => $parsed['cook_time'],
             'parsed_data' => $parsed,
             'shopping_list' => $parsed['shopping_list'],
             'mise_en_place' => $parsed['mise_en_place'],

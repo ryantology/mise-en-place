@@ -20,7 +20,7 @@ When making structural changes to the project, check if CLAUDE.md needs a corres
 
 Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app is self-hosted on a local server (Raspberry Pi or similar) and prints directly to network printers via TCP. A Cloudflare tunnel can optionally expose the app to the internet.
 
-**Stack:** Laravel 12 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + SQLite
+**Stack:** Laravel 13 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + SQLite
 
 ## Common Commands
 
