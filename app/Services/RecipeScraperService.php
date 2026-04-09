@@ -201,6 +201,10 @@ class RecipeScraperService
 
     private function extractPageText(Crawler $crawler): string
     {
+        // Work on a clone to avoid mutating the shared DOM
+        $clonedNode = $crawler->getNode(0)->cloneNode(true);
+        $crawler = new Crawler($clonedNode);
+
         // Remove scripts, styles, nav, footer
         $crawler->filter('script, style, nav, footer, header, aside')->each(function (Crawler $node) {
             $domNode = $node->getNode(0);
