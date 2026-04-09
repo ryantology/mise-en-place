@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PrintJobSection;
+use App\Enums\PrintJobStatus;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\ReceiptFormatterService;
@@ -137,8 +139,8 @@ class RecipeController extends Controller
 
         $printJob = $recipe->printJobs()->create([
             'printer_id' => $printer->id,
-            'status' => 'failed',
-            'section' => 'all',
+            'status' => PrintJobStatus::Failed,
+            'section' => PrintJobSection::All,
             'requested_at' => now(),
         ]);
 
@@ -147,7 +149,7 @@ class RecipeController extends Controller
             $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
 
             $printJob->update([
-                'status' => 'completed',
+                'status' => PrintJobStatus::Completed,
                 'completed_at' => now(),
             ]);
 
