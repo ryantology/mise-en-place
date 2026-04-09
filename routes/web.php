@@ -2,11 +2,21 @@
 
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\RecipeController;
+use App\Models\Printer;
+use App\Models\Recipe;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 Route::get('/', function () {
-    return Inertia::render('Home');
+    return Inertia::render('Home', [
+        'recentRecipes' => Recipe::query()
+            ->select('id', 'title', 'created_at')
+            ->latest()
+            ->take(5)
+            ->get(),
+        'recipeCount' => Recipe::count(),
+        'printerCount' => Printer::count(),
+    ]);
 });
 
 Route::resource('recipes', RecipeController::class)->only([

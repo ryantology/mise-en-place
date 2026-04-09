@@ -9,7 +9,7 @@ const props = defineProps({
     },
     section: {
         type: String,
-        default: 'all',
+        required: true,
     },
     lineWidth: {
         type: Number,
@@ -68,13 +68,13 @@ const sectionLabels = {
 
 <template>
     <div
-        class="receipt-preview bg-white border border-gray-300 shadow-md rounded-sm py-4 px-3 font-mono text-xs leading-relaxed mx-auto overflow-hidden"
+        class="receipt-preview bg-card border border-border shadow-md rounded-sm py-4 px-3 font-mono text-xs leading-relaxed mx-auto overflow-hidden"
         :style="{ width: (props.lineWidth + 4) + 'ch' }"
     >
         <!-- Shopping List Receipt -->
-        <template v-if="section === 'all' || section === 'shopping_list'">
+        <template v-if="section === 'shopping_list'">
             <div class="text-center font-bold text-sm mb-1">{{ recipe.title }}</div>
-            <div class="text-center text-[10px] text-gray-500 mb-2" v-if="recipe.source_url">
+            <div class="text-center text-[10px] text-muted-foreground mb-2" v-if="recipe.source_url">
                 {{ recipe.source_url.replace(/^https?:\/\//, '').substring(0, props.lineWidth) }}
             </div>
             <div>{{ separator('=') }}</div>
@@ -99,18 +99,14 @@ const sectionLabels = {
             <div class="mt-3">{{ separator('=') }}</div>
 
             <div v-if="qrDataUrl" class="text-center my-2">
-                <div class="text-gray-500 mb-1">Scan for full recipe</div>
+                <div class="text-muted-foreground mb-1">Scan for full recipe</div>
                 <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px] mx-auto" />
             </div>
 
-            <!-- Auto-cut indicator -->
-            <div v-if="section === 'all'" class="my-4 border-t-2 border-dashed border-gray-300 relative">
-                <span class="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-gray-100 px-2 text-[9px] text-gray-400 uppercase tracking-wider">cut</span>
-            </div>
         </template>
 
         <!-- Mise En Place Receipt -->
-        <template v-if="section === 'all' || section === 'mise_en_place'">
+        <template v-if="section === 'mise_en_place'">
             <div class="text-center font-bold text-sm mb-1">{{ recipe.title }}</div>
             <div>{{ separator('=') }}</div>
             <div class="text-center font-bold my-1">MISE EN PLACE</div>
@@ -128,7 +124,7 @@ const sectionLabels = {
                         {{ item.quantity }}  {{ item.ingredient }}<template v-if="item.prep"> ({{ item.prep }})</template>
                     </div>
                     <template v-if="group.dry?.length > 0 && group.wet?.length > 0">
-                        <div class="text-gray-400">  ...</div>
+                        <div class="text-muted-foreground">  ...</div>
                     </template>
                     <div v-for="(item, i) in (group.wet || [])" :key="'w' + i">
                         {{ item.quantity }}  {{ item.ingredient }}<template v-if="item.prep"> ({{ item.prep }})</template>
@@ -139,17 +135,14 @@ const sectionLabels = {
             <div class="mt-3">{{ separator('=') }}</div>
 
             <div v-if="qrDataUrl" class="text-center my-2">
-                <div class="text-gray-500 mb-1">Scan for full recipe</div>
+                <div class="text-muted-foreground mb-1">Scan for full recipe</div>
                 <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px] mx-auto" />
             </div>
 
-            <div v-if="section === 'all'" class="my-4 border-t-2 border-dashed border-gray-300 relative">
-                <span class="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-gray-100 px-2 text-[9px] text-gray-400 uppercase tracking-wider">cut</span>
-            </div>
         </template>
 
         <!-- Cooking Steps Receipt -->
-        <template v-if="section === 'all' || section === 'cooking_steps'">
+        <template v-if="section === 'cooking_steps'">
             <div class="text-center font-bold text-sm mb-1">{{ recipe.title }}</div>
             <div>{{ separator('=') }}</div>
             <div class="text-center font-bold my-1">COOKING STEPS</div>
@@ -172,7 +165,7 @@ const sectionLabels = {
             <div class="mt-3">{{ separator('=') }}</div>
 
             <div v-if="qrDataUrl" class="text-center my-2">
-                <div class="text-gray-500 mb-1">Scan for full recipe</div>
+                <div class="text-muted-foreground mb-1">Scan for full recipe</div>
                 <img :src="qrDataUrl" alt="Recipe QR code" class="w-[120px] h-[120px] mx-auto" />
             </div>
         </template>
@@ -181,11 +174,13 @@ const sectionLabels = {
 
 <style scoped>
 .receipt-preview {
-    background: repeating-linear-gradient(
-        transparent,
-        transparent 18px,
-        rgba(0, 0, 0, 0.015) 18px,
-        rgba(0, 0, 0, 0.015) 19px
-    );
+    background:
+        repeating-linear-gradient(
+            transparent,
+            transparent 18px,
+            rgba(0, 0, 0, 0.015) 18px,
+            rgba(0, 0, 0, 0.015) 19px
+        ),
+        var(--card);
 }
 </style>
