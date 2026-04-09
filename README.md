@@ -18,7 +18,13 @@ The three sections follow the culinary concept of *mise en place* ("everything i
 
 ## Screenshots
 
-*Coming soon*
+| Home | Recipe Detail |
+|------|---------------|
+| ![Home page](docs/images/screenshot-home.png) | ![Recipe detail with receipt previews](docs/images/screenshot-recipe-detail.png) |
+
+| Recipes | Printed Receipts |
+|---------|-----------------|
+| ![Recipes list](docs/images/screenshot-recipes.png) | ![Printed receipts hanging in a kitchen](docs/images/printed-receipts.jpg) |
 
 ## Requirements
 
