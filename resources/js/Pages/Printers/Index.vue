@@ -113,6 +113,7 @@ function statusColor(status) {
     <AppLayout>
         <Head title="Printers" />
 
+        <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
         <!-- Flash messages -->
         <div v-if="flashSuccess" class="mb-4 rounded-md border border-green-200 bg-green-50 p-3">
             <p class="text-sm text-green-800">{{ flashSuccess }}</p>
@@ -124,7 +125,7 @@ function statusColor(status) {
 
         <!-- Header -->
         <div class="flex items-center justify-between mb-6">
-            <h1 class="text-2xl font-bold">Printers</h1>
+            <h1 class="font-display text-2xl">Printers</h1>
             <Button @click="showAddDialog = true">Add Printer</Button>
         </div>
 
@@ -410,5 +411,6 @@ function statusColor(status) {
                 </form>
             </DialogContent>
         </Dialog>
+        </div>
     </AppLayout>
 </template>

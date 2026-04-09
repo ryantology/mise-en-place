@@ -10,8 +10,8 @@
 @source '../**/*.vue';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'DM Mono', 'Courier New', ui-monospace, monospace;
+    --font-display: 'DM Serif Display', 'Georgia', serif;
 }
 
 @theme inline {
@@ -54,24 +54,24 @@
 
 :root {
     --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
+    --background: oklch(0.91 0.006 260);
+    --foreground: oklch(0.13 0.008 260);
+    --card: oklch(0.97 0.004 260);
+    --card-foreground: oklch(0.13 0.008 260);
+    --popover: oklch(0.97 0.004 260);
+    --popover-foreground: oklch(0.13 0.008 260);
+    --primary: oklch(0.20 0.008 260);
+    --primary-foreground: oklch(0.97 0.004 260);
+    --secondary: oklch(0.92 0.006 260);
+    --secondary-foreground: oklch(0.20 0.008 260);
+    --muted: oklch(0.92 0.006 260);
+    --muted-foreground: oklch(0.58 0.008 260);
+    --accent: oklch(0.92 0.006 260);
+    --accent-foreground: oklch(0.20 0.008 260);
     --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --border: oklch(0.82 0.006 260);
+    --input: oklch(0.82 0.006 260);
+    --ring: oklch(0.65 0.008 260);
     --chart-1: oklch(0.646 0.222 41.116);
     --chart-2: oklch(0.6 0.118 184.704);
     --chart-3: oklch(0.398 0.07 227.392);
