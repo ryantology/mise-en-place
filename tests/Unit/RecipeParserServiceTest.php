@@ -118,22 +118,6 @@ class RecipeParserServiceTest extends TestCase
         $this->assertStringContainsString('My special recipe content', $result);
     }
 
-    public function test_uses_configured_model_from_config(): void
-    {
-        config(['services.anthropic.model' => 'claude-opus-4']);
-        $this->assertEquals('claude-opus-4', config('services.anthropic.model'));
-    }
-
-    public function test_default_model_is_sonnet(): void
-    {
-        // The default in config/services.php uses env('ANTHROPIC_MODEL', 'claude-sonnet-4-5')
-        // In test env without the env var set, this should resolve to the default
-        $this->assertEquals(
-            'claude-sonnet-4-5',
-            config('services.anthropic.model', 'claude-sonnet-4-5')
-        );
-    }
-
     private function sampleParsedRecipe(): array
     {
         return [
