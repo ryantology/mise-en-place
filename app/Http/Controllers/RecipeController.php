@@ -64,7 +64,7 @@ class RecipeController extends Controller
         } catch (\Exception $e) {
             Log::error('Recipe parsing failed', ['url' => $validated['url'], 'error' => $e->getMessage()]);
 
-            return back()->with('error', 'Failed to parse the recipe. Please try again.');
+            return back()->with('error', self::parseApiError($e));
         }
 
         $recipe = Recipe::create([
@@ -130,7 +130,7 @@ class RecipeController extends Controller
         } catch (\Exception $e) {
             Log::error('Recipe re-parse failed', ['recipe_id' => $recipe->id, 'error' => $e->getMessage()]);
 
-            return back()->with('error', 'Failed to re-parse the recipe. Please try again.');
+            return back()->with('error', self::parseApiError($e));
         }
 
         $recipe->update([
@@ -181,5 +181,24 @@ class RecipeController extends Controller
 
             return back()->with('error', "Print failed: {$e->getMessage()}");
         }
+    }
+
+    private static function parseApiError(\Exception $e): string
+    {
+        $message = $e->getMessage();
+
+        if (str_contains($message, 'credit balance is too low')) {
+            return 'Your Anthropic API credit balance is too low. Please add credits at console.anthropic.com to continue parsing recipes.';
+        }
+
+        if (str_contains($message, 'invalid x-api-key') || str_contains($message, 'invalid api key')) {
+            return 'The Anthropic API key is invalid. Please check your ANTHROPIC_API_KEY configuration.';
+        }
+
+        if ($e instanceof \Anthropic\Core\Exceptions\RateLimitException) {
+            return 'The Anthropic API rate limit has been reached. Please wait a moment and try again.';
+        }
+
+        return 'Failed to parse the recipe. Please try again.';
     }
 }
