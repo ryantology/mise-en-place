@@ -20,17 +20,21 @@ class RecipeParserService
     public function parse(string $recipeText): array
     {
         $message = $this->client->messages->create(
-            maxTokens: 4096,
+            maxTokens: 16000,
             messages: [
                 MessageParam::with(
                     content: $this->buildUserPrompt($recipeText),
                     role: Role::USER,
                 ),
             ],
-            model: config('services.anthropic.model', 'claude-sonnet-4-5'),
+            model: config('services.anthropic.model', 'claude-sonnet-5-5'),
+            outputConfig: ['effort' => 'medium'],
             system: $this->buildSystemPrompt(),
-            temperature: 0.2,
         );
+
+        if ($message->stopReason === 'refusal') {
+            throw new \RuntimeException('Claude declined to parse this recipe.');
+        }
 
         $responseText = '';
         foreach ($message->content as $block) {

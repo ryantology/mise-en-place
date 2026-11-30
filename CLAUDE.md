@@ -116,15 +116,15 @@ public function store(Request $request, RecipeScraperService $scraper, RecipePar
 use Anthropic\Client as AnthropicClient;
 use Anthropic\Messages\MessageParam;
 use Anthropic\Messages\MessageParam\Role;
-use Anthropic\Messages\Model;
 
 $client = new AnthropicClient(apiKey: config('services.anthropic.api_key'));
 $message = $client->messages->create(
-    maxTokens: 4096,
+    maxTokens: 16000,
     messages: [
         MessageParam::with(content: $prompt, role: Role::USER),
     ],
-    model: Model::CLAUDE_SONNET_4_5,
+    model: 'claude-sonnet-5-5', // temperature is rejected on this model; use outputConfig effort instead
+    outputConfig: ['effort' => 'medium'],
     system: $systemPrompt,
 );
 ```
