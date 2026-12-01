@@ -5,6 +5,8 @@ namespace App\Services;
 use Anthropic\Client as AnthropicClient;
 use Anthropic\Messages\MessageParam;
 use Anthropic\Messages\MessageParam\Role;
+use Anthropic\Messages\StopReason;
+use App\Exceptions\RecipeRefusedException;
 
 class RecipeParserService
 {
@@ -32,8 +34,8 @@ class RecipeParserService
             system: $this->buildSystemPrompt(),
         );
 
-        if ($message->stopReason === 'refusal') {
-            throw new \RuntimeException('Claude declined to parse this recipe.');
+        if ($message->stopReason === StopReason::REFUSAL->value) {
+            throw new RecipeRefusedException;
         }
 
         $responseText = '';
