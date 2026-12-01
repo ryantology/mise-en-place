@@ -6,6 +6,7 @@ use App\Mail\InviteMail;
 use App\Models\Invite;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Mailer\Exception\TransportException;
@@ -14,6 +15,8 @@ use Tests\TestCase;
 class UserControllerTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const MAIL_FAILURE_MESSAGE = 'Saved, but the invite email could not be sent. Check the mail settings, then use Send invite to try again.';
 
     /**
      * @return array<string, array{string, string}>
@@ -159,8 +162,6 @@ class UserControllerTest extends TestCase
         $this->assertSame(1, $member->invites()->count());
     }
 
-    private const MAIL_FAILURE_MESSAGE = 'Saved, but the invite email could not be sent. Check the mail settings, then use Send invite to try again.';
-
     /**
      * Make every outgoing mail fail the way an unreachable SMTP server would.
      */
@@ -197,5 +198,24 @@ class UserControllerTest extends TestCase
         $this->assertModelMissing($member);
         $this->assertDatabaseMissing('passkeys', ['user_id' => $member->id]);
         $this->assertDatabaseMissing('invites', ['user_id' => $member->id]);
+    }
+
+    public function test_removing_a_user_ends_their_active_sessions(): void
+    {
+        config(['session.driver' => 'database']);
+        $admin = User::factory()->admin()->withPasskey()->create();
+        $member = User::factory()->withPasskey()->create();
+        DB::table('sessions')->insert([
+            'id' => 'member-session',
+            'user_id' => $member->id,
+            'payload' => '',
+            'last_activity' => now()->getTimestamp(),
+        ]);
+
+        $this->actingAs($admin)
+            ->delete("/users/{$member->id}")
+            ->assertRedirect('/users');
+
+        $this->assertDatabaseMissing('sessions', ['id' => 'member-session']);
     }
 }

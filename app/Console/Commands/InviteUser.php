@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Exceptions\InviteEmailFailedException;
 use App\Models\Invite;
 use App\Models\User;
 use App\Services\InviteService;
@@ -19,20 +20,33 @@ class InviteUser extends Command
         $isAdmin = (bool) $this->option('admin');
         $existingUser = User::where('email', $email)->first();
 
-        if ($existingUser === null) {
-            $url = $inviteService->inviteNewUser($email, $this->argument('name'), $isAdmin)['url'];
-        } else {
-            if ($isAdmin && ! $existingUser->is_admin) {
-                $existingUser->is_admin = true;
-                $existingUser->save();
-            }
+        try {
+            $url = $this->sendInvite($inviteService, $existingUser, $email, $isAdmin);
+        } catch (InviteEmailFailedException $exception) {
+            $this->line('Invite saved for '.$email.'. The link expires in '.Invite::LIFETIME_HOURS.' hours:');
+            $this->line($exception->inviteUrl);
+            $this->warn('The invite email could not be sent. Share the link above directly, or fix the mail settings and run this again.');
 
-            $url = $inviteService->issue($existingUser, (bool) $this->option('revoke-existing'));
+            return self::FAILURE;
         }
 
         $this->info('Invite sent to '.$email.'. The link expires in '.Invite::LIFETIME_HOURS.' hours:');
         $this->line($url);
 
         return self::SUCCESS;
+    }
+
+    private function sendInvite(InviteService $inviteService, ?User $existingUser, string $email, bool $isAdmin): string
+    {
+        if ($existingUser === null) {
+            return $inviteService->inviteNewUser($email, $this->argument('name'), $isAdmin)['url'];
+        }
+
+        if ($isAdmin && ! $existingUser->is_admin) {
+            $existingUser->is_admin = true;
+            $existingUser->save();
+        }
+
+        return $inviteService->issue($existingUser, (bool) $this->option('revoke-existing'));
     }
 }
