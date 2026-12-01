@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use Anthropic\Core\Exceptions\APIStatusException;
 use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\ReceiptFormatterService;
 use App\Services\RecipeParserService;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class RecipeControllerTest extends TestCase
@@ -111,6 +115,47 @@ class RecipeControllerTest extends TestCase
         $response->assertRedirect();
         $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'declined'));
         $this->assertEquals('Original Title', $recipe->fresh()->title);
+    }
+
+    /**
+     * @return array<string, array{int, string, string}>
+     */
+    public static function apiErrorProvider(): array
+    {
+        return [
+            'low credit balance' => [400, 'Your credit balance is too low to access the Anthropic API.', 'credit balance is too low'],
+            'invalid api key' => [401, 'invalid x-api-key', 'API key is invalid'],
+            'rate limited' => [429, 'Number of request tokens has exceeded your rate limit.', 'rate limit has been reached'],
+            'other bad request' => [400, 'messages: field required', 'Failed to parse the recipe'],
+            'server error' => [500, 'Internal server error', 'Failed to parse the recipe'],
+        ];
+    }
+
+    #[DataProvider('apiErrorProvider')]
+    public function test_reparse_shows_specific_message_for_api_errors(int $status, string $apiMessage, string $expectedText): void
+    {
+        $recipe = Recipe::create([
+            'title' => 'Original Title',
+            'source_url' => 'https://example.com',
+            'raw_text' => 'Some recipe text',
+        ]);
+
+        $exception = APIStatusException::from(
+            request: new Request('POST', 'https://api.anthropic.com/v1/messages'),
+            response: new Response($status, ['Content-Type' => 'application/json'], json_encode([
+                'type' => 'error',
+                'error' => ['type' => 'api_error', 'message' => $apiMessage],
+            ])),
+        );
+
+        $this->mock(RecipeParserService::class, function ($mock) use ($exception) {
+            $mock->shouldReceive('parse')->once()->andThrow($exception);
+        });
+
+        $response = $this->post("/recipes/{$recipe->id}/reparse");
+
+        $response->assertRedirect();
+        $response->assertSessionHas('error', fn (string $error) => str_contains($error, $expectedText));
     }
 
     public function test_print_sends_to_default_printer(): void
