@@ -9,17 +9,25 @@ class Printer extends Model
 {
     protected $fillable = [
         'name',
-        'ip_address',
-        'port',
+        'endpoint_url',
+        'shim_token',
+        'cf_access_client_id',
+        'cf_access_client_secret',
         'paper_width',
         'condensed',
         'is_default',
     ];
 
+    protected $hidden = [
+        'shim_token',
+        'cf_access_client_secret',
+    ];
+
     protected function casts(): array
     {
         return [
-            'port' => 'integer',
+            'shim_token' => 'encrypted',
+            'cf_access_client_secret' => 'encrypted',
             'paper_width' => 'integer',
             'condensed' => 'boolean',
             'is_default' => 'boolean',
