@@ -7,6 +7,7 @@ use Mike42\Escpos\EscposImage;
 use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\PrintConnectors\PrintConnector;
 use Mike42\Escpos\Printer;
+use RuntimeException;
 
 class ReceiptFormatterService
 {
@@ -24,17 +25,6 @@ class ReceiptFormatterService
 
     // Font size in points that matches ESC/POS Font A height (~24 dots)
     private const CJK_FONT_SIZE = 22;
-
-    private const CJK_FONT_CANDIDATES = [
-        '/System/Library/Fonts/STHeiti Medium.ttc',                     // macOS
-        '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',      // Debian/Ubuntu
-        '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',           // Fedora/RHEL
-        '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',      // Alt Debian path
-    ];
-
-    private ?string $cjkFontPath = null;
-
-    private bool $cjkFontResolved = false;
 
     public static function lineWidth(int $paperWidthMm, bool $condensed = false): int
     {
@@ -338,7 +328,7 @@ class ReceiptFormatterService
      */
     private function printText(Printer $printer, string $text, int $scale = 1): void
     {
-        if ($this->containsCjk($text) && $this->getCjkFontPath()) {
+        if ($this->containsCjk($text)) {
             $this->printTextAsImage($printer, $text, $scale);
         } else {
             $printer->text($text);
@@ -392,23 +382,20 @@ class ReceiptFormatterService
         return (bool) preg_match('/[\x{2E80}-\x{9FFF}\x{F900}-\x{FAFF}\x{AC00}-\x{D7AF}]/u', $text);
     }
 
-    private function getCjkFontPath(): ?string
+    /**
+     * Resolve the configured CJK font file, failing loudly when it is missing.
+     *
+     * @throws RuntimeException
+     */
+    private function getCjkFontPath(): string
     {
-        if ($this->cjkFontResolved) {
-            return $this->cjkFontPath;
+        $path = config('services.receipt.cjk_font');
+
+        if (! is_string($path) || ! is_file($path)) {
+            throw new RuntimeException('CJK font not found at "'.(is_string($path) ? $path : '').'". Check services.receipt.cjk_font.');
         }
 
-        $this->cjkFontResolved = true;
-
-        foreach (self::CJK_FONT_CANDIDATES as $path) {
-            if (file_exists($path)) {
-                $this->cjkFontPath = $path;
-
-                return $path;
-            }
-        }
-
-        return null;
+        return $path;
     }
 
     private function paperDotsWidth(): int
