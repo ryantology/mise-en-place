@@ -22,8 +22,8 @@ class UserControllerTest extends TestCase
         return [
             'index' => ['GET', '/users'],
             'store' => ['POST', '/users'],
-            'invite' => ['POST', '/users/1/invite'],
-            'destroy' => ['DELETE', '/users/1'],
+            'invite' => ['POST', '/users/{user}/invite'],
+            'destroy' => ['DELETE', '/users/{user}'],
         ];
     }
 
@@ -32,7 +32,7 @@ class UserControllerTest extends TestCase
     {
         $member = User::factory()->withPasskey()->create();
 
-        $this->actingAs($member)->call($method, $uri)->assertForbidden();
+        $this->actingAs($member)->call($method, str_replace('{user}', (string) $member->id, $uri))->assertForbidden();
     }
 
     public function test_admin_sees_users_with_passkey_counts(): void

@@ -1,115 +1,119 @@
 # Deployment Guide
 
-## Prerequisites
+Mise En Place runs as two parts:
 
-- Raspberry Pi (4 or 5, 2GB+ RAM) or any Linux/macOS server
-- PHP 8.2+ with SQLite extension
-- Composer
-- Node.js 18+ (for frontend build only)
-- Thermal printer on the same network (Epson TM-T88 series recommended)
+- The app on Laravel Cloud (recipes, Claude parsing, receipt rendering, passkey login).
+- A small print shim at home, next to the printer, reached through a Cloudflare Tunnel. The app sends finished receipt bytes to the shim over HTTPS.
 
-## Application Setup
+Nothing at home accepts inbound connections, and nothing polls the app, so the app can hibernate when idle.
 
-### 1. Clone and Install
+## 1. Laravel Cloud app
+
+1. Create the application on Laravel Cloud from this repository and add the custom domain `mise-en-place.example.com`.
+2. Create a new database for the app in your existing Postgres cluster (do not share a database with another app).
+3. Set the environment variables (see `.env.example`):
+
+```
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://mise-en-place.example.com
+APP_KEY=<php artisan key:generate --show>
+DB_CONNECTION=pgsql
+DB_HOST=...
+DB_PORT=...
+DB_DATABASE=...
+DB_USERNAME=...
+DB_PASSWORD=...
+SESSION_DRIVER=database
+CACHE_STORE=database
+QUEUE_CONNECTION=sync
+MAIL_MAILER=smtp
+MAIL_HOST=...
+MAIL_PORT=...
+MAIL_USERNAME=...
+MAIL_PASSWORD=...
+MAIL_FROM_ADDRESS=mise-en-place@example.com
+ANTHROPIC_API_KEY=...
+```
+
+`PASSKEYS_USER_HANDLE_SECRET` is optional and defaults to `APP_KEY`.
+
+4. Build and deploy commands:
+
+```
+composer install --no-dev --optimize-autoloader
+npm ci && npm run build
+php artisan migrate --force
+```
+
+5. Do not add queue workers or the scheduler. Mail is sent synchronously and printing happens inside the request, so the app can hibernate. The first request after hibernation is slower.
+
+### Mail
+
+Invites are emailed, so production needs a real mail provider. With `MAIL_MAILER=log` (the `.env.example` default), invite links are written to the application log instead of being sent. That is fine locally and not for production.
+
+### Passkeys and the domain
+
+Passkeys are tied to the hostname. Set `APP_URL` to `https://mise-en-place.example.com` before anyone registers a passkey. Changing the hostname later means everyone registers again.
+
+### Migrations on live data
+
+Never run `php artisan migrate:rollback` against live data. The recipes table migration was renamed to run before the print jobs migration, so a rollback can drop the recipes table (on SQLite in particular). Only move forward with `migrate --force`.
+
+## 2. First admin
+
+There is no sign-up. Create the first admin from the console on the deployed app:
 
 ```bash
-git clone <repo-url> mise-en-place
-cd mise-en-place
-composer install --no-dev
-npm install && npm run build
+php artisan user:invite admin@example.com "Admin Name" --admin
 ```
 
-### 2. Environment Configuration
+This emails a single-use link (valid for 24 hours) and also prints it, so you can get in even if mail is not working yet. Open it, then set up a passkey. After that, admins invite other household members from the Users page. If someone loses a device, resend the invite (Users page, or the same command; add `--revoke-existing` to delete their old passkeys).
+
+## 3. Import existing recipes (once)
+
+Copy the old SQLite database file to a place the app can read it, then dry run first:
 
 ```bash
-cp .env.example .env
-php artisan key:generate
+php artisan recipes:import-sqlite /path/to/database.sqlite --dry-run
+php artisan recipes:import-sqlite /path/to/database.sqlite
 ```
 
-Edit `.env`:
-```
-APP_URL=http://your-server-ip:8000
-ANTHROPIC_API_KEY=your-api-key-here
-```
+Recipes whose source URL already exists are skipped, so running it twice does not duplicate anything. Print jobs and printers are not copied; add printers by hand (step 5).
 
-### 3. Database
+## 4. Print shim at home
 
-```bash
-touch database/database.sqlite
-php artisan migrate
-```
+The print shim lives in its own repository (the print shim repository). At a high level, on the Raspberry Pi (or any always-on machine next to the printer):
 
-### 4. Start the Application
+1. Install the shim and give it a config: listen on `127.0.0.1:8631`, set a long random bearer token, and set the output target, either `tcp://127.0.0.1:9100` for a printer already exposed on 9100, or a USB device path such as `/dev/usb/lp0`. Run it as a systemd service.
+2. Install `cloudflared` and create a named tunnel that routes `receipt-printer.example.com` to `http://127.0.0.1:8631`:
 
-For development:
-```bash
-php artisan serve --host=0.0.0.0
-```
-
-For production, use a process manager like systemd or supervisor with PHP's built-in server, or set up Nginx/Apache.
-
-## Printer Setup
-
-1. Connect your thermal printer to the same network as the server
-2. Find the printer's IP address (check printer settings or your router's DHCP table)
-3. Navigate to `/printers` in the web UI
-4. Click "Add Printer" and enter the name, IP address, and port (default 9100)
-5. Use "Test Print" to verify the connection
-
-## Cloudflare Tunnel (Optional)
-
-To access the app from outside your local network, set up a Cloudflare tunnel.
-
-### 1. Install cloudflared
-
-```bash
-curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64 -o /usr/local/bin/cloudflared
-chmod +x /usr/local/bin/cloudflared
-```
-
-### 2. Authenticate
-
-```bash
-cloudflared tunnel login
-```
-
-### 3. Create a Tunnel
-
-```bash
-cloudflared tunnel create mise-en-place
-```
-
-### 4. Configure
-
-Create `~/.cloudflared/config.yml`:
 ```yaml
 tunnel: <tunnel-id>
-credentials-file: /root/.cloudflared/<tunnel-id>.json
+credentials-file: /etc/cloudflared/<tunnel-id>.json
 
 ingress:
-  - hostname: recipes.yourdomain.com
-    service: http://localhost:8000
+  - hostname: receipt-printer.example.com
+    service: http://127.0.0.1:8631
   - service: http_status:404
 ```
 
-### 5. Route DNS
-
 ```bash
-cloudflared tunnel route dns mise-en-place recipes.yourdomain.com
-```
-
-### 6. Run as Service
-
-```bash
+cloudflared tunnel route dns <tunnel-name> receipt-printer.example.com
 cloudflared service install
-systemctl start cloudflared
 ```
 
-### 7. Update Laravel Config
+3. In Cloudflare Zero Trust, create an Access application for `receipt-printer.example.com` with a Service Auth policy, and create a service token. Requests without the token's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers are rejected at Cloudflare's edge and never reach the Pi. Keep the token id and secret for the next step.
 
-Update `.env`:
-```
-APP_URL=https://recipes.yourdomain.com
-```
+The shim still checks its own bearer token as well, so both the Access service token and the shim token are required.
 
-If needed, configure trusted proxies in `bootstrap/app.php` to trust Cloudflare's IP ranges for correct client IP detection.
+## 5. Add the printer in the app
+
+Open **Printers** in the app and add a printer:
+
+- Endpoint URL: `https://receipt-printer.example.com`
+- Shim token: the bearer token from the shim config
+- Cloudflare Access client ID and secret: from the service token
+- Paper width (80mm or 58mm) and condensed text as needed
+
+Secrets are encrypted at rest and never sent back to the browser. The Printers page shows whether each printer is online (checked when the page loads). Use **Test Print** to confirm the whole path works. If the Pi is offline, a print fails immediately with a clear message; nothing is queued.
