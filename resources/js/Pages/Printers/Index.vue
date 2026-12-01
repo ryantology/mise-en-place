@@ -1,6 +1,6 @@
 <script setup>
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { Head, router, useForm, useHttp, usePage } from '@inertiajs/vue3';
+import { computed, onMounted, ref } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +16,42 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+// Print shim status, requested once per printer after mount (no polling)
+const statusHttp = useHttp({});
+const printerStatuses = ref({});
+
+const statusBadges = {
+    checking: { label: 'Checking', classes: 'text-gray-600 bg-gray-50 border-gray-200' },
+    online: { label: 'Online', classes: 'text-green-700 bg-green-50 border-green-200' },
+    unreachable: { label: 'Printer unreachable', classes: 'text-amber-700 bg-amber-50 border-amber-200' },
+    offline: { label: 'Offline', classes: 'text-red-700 bg-red-50 border-red-200' },
+};
+
+function statusBadge(printer) {
+    const status = printerStatuses.value[printer.id];
+    if (!status) return { ...statusBadges.checking, title: '' };
+    if (!status.online) return { ...statusBadges.offline, title: status.message ?? '' };
+    if (!status.printer_reachable) return { ...statusBadges.unreachable, title: status.message ?? '' };
+    return { ...statusBadges.online, title: '' };
+}
+
+function checkPrinterStatus(printer) {
+    return statusHttp
+        .get(`/printers/${printer.id}/status`, {
+            onSuccess: (status) => {
+                printerStatuses.value[printer.id] = status;
+            },
+        })
+        .catch(() => {
+            printerStatuses.value[printer.id] = { online: false, printer_reachable: false, message: null };
+        });
+}
+
+onMounted(() => {
+    props.printers.forEach(checkPrinterStatus);
+});
+
 const flashSuccess = computed(() => page.props.flash?.success);
 const flashError = computed(() => page.props.flash?.error);
 
@@ -155,6 +191,13 @@ function statusColor(status) {
                                 class="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5"
                             >
                                 Default
+                            </span>
+                            <span
+                                class="text-xs font-medium border rounded-full px-2 py-0.5"
+                                :class="statusBadge(printer).classes"
+                                :title="statusBadge(printer).title"
+                            >
+                                {{ statusBadge(printer).label }}
                             </span>
                         </div>
                         <div class="flex items-center gap-2">

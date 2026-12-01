@@ -27,6 +27,7 @@ class AuthGateTest extends TestCase
             'recipe print' => ['POST', '/recipes/1/print'],
             'printers index' => ['GET', '/printers'],
             'printers store' => ['POST', '/printers'],
+            'printer status' => ['GET', '/printers/1/status'],
             'printer destroy' => ['DELETE', '/printers/1'],
             'users index' => ['GET', '/users'],
             'users store' => ['POST', '/users'],

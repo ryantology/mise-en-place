@@ -6,9 +6,10 @@ use App\Models\Printer;
 use App\Models\Recipe;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class PrinterControllerTest extends TestCase
@@ -403,5 +404,35 @@ class PrinterControllerTest extends TestCase
 
         $response->assertRedirect('/printers');
         $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'Printer is offline'));
+    }
+
+    public function test_status_endpoint_returns_shim_status(): void
+    {
+        $printer = $this->createPrinter();
+        Http::fake(['printer.example.com/status' => Http::response([
+            'ok' => true,
+            'printer_reachable' => true,
+            'version' => '0.1.0',
+        ])]);
+
+        $this->getJson("/printers/{$printer->id}/status")
+            ->assertOk()
+            ->assertExactJson([
+                'online' => true,
+                'printer_reachable' => true,
+                'message' => null,
+            ]);
+    }
+
+    public function test_status_endpoint_reports_offline(): void
+    {
+        $printer = $this->createPrinter();
+        Http::fake(['printer.example.com/status' => fn () => throw new ConnectionException('refused')]);
+
+        $this->getJson("/printers/{$printer->id}/status")
+            ->assertOk()
+            ->assertJsonPath('online', false)
+            ->assertJsonPath('printer_reachable', false)
+            ->assertJsonStructure(['online', 'printer_reachable', 'message']);
     }
 }
