@@ -118,7 +118,11 @@ fi
 # Comment them out so Laravel falls back to this worktree's own
 # database/database.sqlite. This runs here, before bin/worktree-setup, so it
 # also protects branches whose setup script predates this guard.
-if [ -f .env ] && grep -qE '^DB_CONNECTION=sqlite' .env && grep -qE '^(DB_DATABASE|DB_URL)=' .env; then
+# Laravel defaults to SQLite when DB_CONNECTION is missing, so treat that the
+# same as an explicit DB_CONNECTION=sqlite.
+if [ -f .env ] \
+    && { grep -qE '^DB_CONNECTION=sqlite' .env || ! grep -qE '^DB_CONNECTION=' .env; } \
+    && grep -qE '^(DB_DATABASE|DB_URL)=' .env; then
     warn "Commenting out DB_DATABASE / DB_URL in .env so this worktree uses its own SQLite database"
     sed -i.bak -E 's/^(DB_DATABASE|DB_URL)=/# Disabled by bin\/new-worktree: &/' .env
     rm -f .env.bak
