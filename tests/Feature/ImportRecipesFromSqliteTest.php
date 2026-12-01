@@ -111,6 +111,25 @@ class ImportRecipesFromSqliteTest extends TestCase
         $this->assertSame(0, Recipe::count());
     }
 
+    public function test_dry_run_counts_duplicate_source_rows_like_a_real_run(): void
+    {
+        $this->insertSourceRecipe();
+        $this->insertSourceRecipe();
+        $this->insertSourceRecipe(['title' => 'Notes', 'source_url' => null]);
+        $this->insertSourceRecipe(['title' => 'Notes', 'source_url' => null]);
+        $this->insertSourceRecipe(['title' => 'Other Notes', 'source_url' => null]);
+
+        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath, '--dry-run' => true])
+            ->expectsOutputToContain('Would import 3 recipes, skipped 2')
+            ->assertSuccessful();
+
+        $this->assertSame(0, Recipe::count());
+
+        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath])
+            ->expectsOutputToContain('Imported 3 recipes, skipped 2')
+            ->assertSuccessful();
+    }
+
     public function test_running_twice_does_not_duplicate(): void
     {
         $this->insertSourceRecipe();

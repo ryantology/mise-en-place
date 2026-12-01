@@ -194,6 +194,41 @@ class PrinterControllerTest extends TestCase
         $this->assertDatabaseCount('printers', 0);
     }
 
+    /**
+     * @return list<string>
+     */
+    private static function endpointUrlsWithExtraParts(): array
+    {
+        return [
+            'https://printer.example.com/?token=abc',
+            'https://printer.example.com/#section',
+            'https://user:secret@printer.example.com',
+            'https://user@printer.example.com',
+        ];
+    }
+
+    public function test_create_printer_rejects_endpoint_with_query_fragment_or_credentials(): void
+    {
+        foreach (self::endpointUrlsWithExtraParts() as $endpointUrl) {
+            $this->post('/printers', $this->printerPayload(['endpoint_url' => $endpointUrl]))
+                ->assertSessionHasErrors('endpoint_url');
+        }
+
+        $this->assertDatabaseCount('printers', 0);
+    }
+
+    public function test_update_printer_rejects_endpoint_with_query_fragment_or_credentials(): void
+    {
+        $printer = $this->createPrinter();
+
+        foreach (self::endpointUrlsWithExtraParts() as $endpointUrl) {
+            $this->put("/printers/{$printer->id}", $this->printerPayload(['endpoint_url' => $endpointUrl]))
+                ->assertSessionHasErrors('endpoint_url');
+        }
+
+        $this->assertSame('https://printer.example.com', $printer->fresh()->endpoint_url);
+    }
+
     public function test_create_printer_requires_shim_token(): void
     {
         $response = $this->post('/printers', $this->printerPayload(['shim_token' => '']));
