@@ -45,6 +45,10 @@ php artisan test --filter="test name here"    # Run a single test by name
 # Artisan helpers
 php artisan tinker          # Interactive REPL
 php artisan route:list      # Show all registered routes
+
+# Worktrees
+bin/new-worktree feature/some-change      # Create a worktree + branch, install deps, migrate, build
+bin/remove-worktree feature/some-change   # Remove the worktree and optionally delete the branch
 ```
 
 ## Architecture
@@ -185,6 +189,16 @@ When you need documentation for external libraries (Laravel, Vue, Inertia.js, Ta
 ## Git Usage
 
 - The working directory is the repo root, so run `git` commands directly without `-C <path>`.
+
+## Worktrees
+
+**All new work happens in a git worktree, never in the main checkout.** Several sessions may work on this repo at the same time, and a shared checkout lets them overwrite each other's files, staged changes, and branch.
+
+- Start new work with `bin/new-worktree <branch-name>` (e.g., `bin/new-worktree feature/receipt-preview`), then work from the path it prints. Worktrees live in `../worktrees/mise-en-place/<branch-with-dashes>`.
+- The script branches from the latest `origin/main`, copies `.env` and `.claude/settings.local.json`, installs Composer and npm dependencies, then runs `bin/worktree-setup` (migrations and `npm run build`).
+- Each worktree has its own SQLite database, so migrations and test data never touch the main checkout's data.
+- Do not switch branches in the main checkout, and leave untracked files there alone. They may belong to another session.
+- Clean up after the PR merges with `bin/remove-worktree <branch-name>`.
 
 ## Git Workflow
 

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Project-specific bootstrap that runs from inside a fresh worktree after
+# bin/new-worktree has installed dependencies and copied .env.
+#
+# Responsibilities:
+#   - Run migrations. `migrate --force` creates the SQLite file when
+#     DB_CONNECTION=sqlite. DB_DATABASE is unset, so each worktree gets its
+#     own database/database.sqlite and never touches the main repo's data.
+#   - Build frontend assets so the Vite manifest exists for Inertia pages
+#     and the feature tests that render them.
+
+info() { printf "\033[1;34m==>\033[0m %s\n" "$1"; }
+
+info "Running migrations"
+php artisan migrate --force --no-interaction
+
+info "Building frontend assets"
+npm run build

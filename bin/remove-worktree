@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Remove a git worktree and clean up
+# Usage: bin/remove-worktree <branch-or-directory-name>
+# Example: bin/remove-worktree feature/add-scoring
+# Example: bin/remove-worktree feature-add-scoring
+#
+# Configuration:
+#   WORKTREE_DIR    Override the worktree base directory
+#                   (defaults to ../worktrees/<repo-name> next to the main repo)
+
+# Resolve the main repo (not a worktree) by finding the primary worktree
+SCRIPT_REPO="$(cd "$(dirname "$0")/.." && pwd)"
+MAIN_REPO="$(git -C "$SCRIPT_REPO" worktree list --porcelain | head -1 | sed 's/^worktree //')"
+PROJECT_NAME="$(basename "$MAIN_REPO")"
+
+# Worktree base directory: set WORKTREE_DIR or default to ../worktrees/<repo-name>
+WORKTREE_BASE="${WORKTREE_DIR:-$(dirname "$MAIN_REPO")/worktrees/$PROJECT_NAME}"
+
+info()  { printf "\033[1;34m==>\033[0m %s\n" "$1"; }
+error() { printf "\033[1;31mError:\033[0m %s\n" "$1" >&2; exit 1; }
+
+if [ $# -lt 1 ]; then
+    echo "Usage: bin/remove-worktree <branch-or-directory-name>"
+    echo ""
+    echo "Active worktrees:"
+    git -C "$MAIN_REPO" worktree list
+    exit 1
+fi
+
+# Accept either the branch name (feature/foo) or directory name (feature-foo)
+INPUT="$1"
+DIR_NAME="${INPUT//\//-}"
+WORKTREE_PATH="$WORKTREE_BASE/$DIR_NAME"
+
+if [ ! -d "$WORKTREE_PATH" ]; then
+    error "Worktree not found at $WORKTREE_PATH"
+fi
+
+# Read the actual branch name from the worktree before removing it
+BRANCH="$(git -C "$WORKTREE_PATH" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+
+# Check for uncommitted changes
+if git -C "$WORKTREE_PATH" status --porcelain | grep -q .; then
+    echo "Warning: Worktree has uncommitted changes:"
+    git -C "$WORKTREE_PATH" status --short
+    echo ""
+    read -p "Remove anyway? (y/N) " confirm
+    if [ "$confirm" != "y" ] && [ "$confirm" != "Y" ]; then
+        echo "Aborted."
+        exit 1
+    fi
+fi
+
+info "Removing worktree at $WORKTREE_PATH"
+
+# `git worktree remove --force` handles registration plus tracked files,
+# but errors with "Directory not empty" when build caches or framework
+# scratch directories (.vite/, storage/, etc.) were created after the
+# worktree was set up. Treat the failure as expected, prune the registry,
+# and clean up the leftover files ourselves.
+if ! git -C "$MAIN_REPO" worktree remove "$WORKTREE_PATH" --force 2>/dev/null; then
+    info "Cleaning up leftover untracked files"
+    git -C "$MAIN_REPO" worktree prune
+fi
+
+if [ -d "$WORKTREE_PATH" ]; then
+    rm -rf "$WORKTREE_PATH"
+fi
+
+# Optionally delete the branch
+if [ -n "$BRANCH" ] && [ "$BRANCH" != "HEAD" ]; then
+    read -p "Delete branch '$BRANCH'? (y/N) " delete_branch
+    if [ "$delete_branch" = "y" ] || [ "$delete_branch" = "Y" ]; then
+        if ! git -C "$MAIN_REPO" branch -d "$BRANCH" 2>/dev/null; then
+            echo "Warning: Branch '$BRANCH' has unmerged commits."
+            read -p "Force delete? (y/N) " force_delete
+            if [ "$force_delete" = "y" ] || [ "$force_delete" = "Y" ]; then
+                git -C "$MAIN_REPO" branch -D "$BRANCH" && info "Branch '$BRANCH' deleted"
+            else
+                info "Branch '$BRANCH' kept"
+            fi
+        else
+            info "Branch '$BRANCH' deleted"
+        fi
+    fi
+fi
+
+info "Done"
