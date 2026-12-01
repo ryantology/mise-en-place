@@ -56,6 +56,7 @@ Route::middleware(['auth', 'passkey.setup'])->group(function () {
     Route::put('printers/{printer}', [PrinterController::class, 'update'])->name('printers.update');
     Route::delete('printers/{printer}', [PrinterController::class, 'destroy'])->name('printers.destroy');
     Route::patch('printers/{printer}/default', [PrinterController::class, 'setDefault'])->name('printers.setDefault');
+    Route::get('printers/{printer}/status', [PrinterController::class, 'status'])->name('printers.status');
     Route::post('printers/{printer}/test-print', [PrinterController::class, 'testPrint'])->name('printers.testPrint');
 
     Route::get('account', [AccountController::class, 'index'])->name('account.index');

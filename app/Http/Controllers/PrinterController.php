@@ -8,6 +8,7 @@ use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\PrintShimClient;
 use App\Services\ReceiptFormatterService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -132,6 +133,11 @@ class PrinterController extends Controller
 
         return redirect()->route('printers.index')
             ->with('success', "{$printer->name} is now the default printer.");
+    }
+
+    public function status(Printer $printer, PrintShimClient $printShim): JsonResponse
+    {
+        return response()->json($printShim->status($printer));
     }
 
     public function testPrint(Printer $printer, ReceiptFormatterService $formatter, PrintShimClient $printShim): RedirectResponse
