@@ -105,11 +105,13 @@ info "Removing worktree at $WORKTREE_PATH"
 # scratch directories (.vite/, storage/, etc.) were created after the
 # worktree was set up. Only that failure, for this exact path, is expected:
 # clean up the leftover files and prune the registry. Locked worktrees were
-# refused above. Any other failure (permissions, corrupt state) stops here
-# with Git's error, and nothing is deleted.
+# refused above. The whole error must equal Git's message exactly (no
+# wildcards), so text inside a lock reason from a lock taken after the check
+# above can't be mistaken for it. Any other failure stops here with Git's
+# error, and nothing is deleted.
 if ! remove_error="$(git -C "$MAIN_REPO" worktree remove "$WORKTREE_PATH" --force 2>&1)"; then
     case "$remove_error" in
-        *"failed to delete '$WORKTREE_PATH': Directory not empty"*)
+        "error: failed to delete '$WORKTREE_PATH': Directory not empty")
             info "Cleaning up leftover untracked files"
             rm -rf "$WORKTREE_PATH"
             git -C "$MAIN_REPO" worktree prune
