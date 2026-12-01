@@ -64,6 +64,16 @@ class Invite extends Model
     }
 
     /**
+     * Whether the invite can still be used to finish setting up a passkey.
+     */
+    public function isUsable(): bool
+    {
+        return $this->used_at === null
+            && $this->revoked_at === null
+            && $this->expires_at->isFuture();
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo
