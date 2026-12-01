@@ -36,15 +36,26 @@ function statusBadge(printer) {
     return { ...statusBadges.online, title: '' };
 }
 
+// Latest status request per printer; a response from an older request is ignored
+const statusRequestGenerations = {};
+
 function checkPrinterStatus(printer) {
+    const generation = (statusRequestGenerations[printer.id] ?? 0) + 1;
+    statusRequestGenerations[printer.id] = generation;
+    const isLatest = () => statusRequestGenerations[printer.id] === generation;
+
     return statusHttp
         .get(`/printers/${printer.id}/status`, {
             onSuccess: (status) => {
-                printerStatuses.value[printer.id] = status;
+                if (isLatest()) {
+                    printerStatuses.value[printer.id] = status;
+                }
             },
         })
         .catch(() => {
-            printerStatuses.value[printer.id] = { online: false, printer_reachable: false, message: null };
+            if (isLatest()) {
+                printerStatuses.value[printer.id] = { online: false, printer_reachable: false, message: null };
+            }
         });
 }
 
