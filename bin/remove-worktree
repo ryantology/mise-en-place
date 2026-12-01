@@ -32,17 +32,44 @@ fi
 # Accept either the branch name (feature/foo) or directory name (feature-foo)
 INPUT="$1"
 DIR_NAME="${INPUT//\//-}"
+
+# An empty, "." or ".." name would point at the worktree base directory (or
+# above it), and the cleanup below would delete every worktree inside it.
+case "$DIR_NAME" in
+    "" | "." | "..") error "Invalid worktree name: '$INPUT'" ;;
+esac
+
 WORKTREE_PATH="$WORKTREE_BASE/$DIR_NAME"
 
 if [ ! -d "$WORKTREE_PATH" ]; then
     error "Worktree not found at $WORKTREE_PATH"
 fi
 
+# Only ever remove a registered linked worktree, never the main checkout or
+# an arbitrary directory that happens to sit in the worktree base.
+WORKTREE_PATH="$(cd "$WORKTREE_PATH" && pwd -P)"
+MAIN_REPO_REAL="$(cd "$MAIN_REPO" && pwd -P)"
+if [ "$WORKTREE_PATH" = "$MAIN_REPO_REAL" ]; then
+    error "Refusing to remove the main checkout"
+fi
+is_registered=false
+while IFS= read -r registered_path; do
+    if [ -d "$registered_path" ] && [ "$(cd "$registered_path" && pwd -P)" = "$WORKTREE_PATH" ]; then
+        is_registered=true
+    fi
+done < <(git -C "$MAIN_REPO" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
+if [ "$is_registered" != true ]; then
+    error "$WORKTREE_PATH is not a registered worktree of $MAIN_REPO"
+fi
+
 # Read the actual branch name from the worktree before removing it
 BRANCH="$(git -C "$WORKTREE_PATH" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
 
-# Check for uncommitted changes
-if git -C "$WORKTREE_PATH" status --porcelain | grep -q .; then
+# Check for uncommitted changes. Capture the whole status first: piping into
+# `grep -q` can end the pipeline early on large output, and with pipefail a
+# dirty worktree would then look clean and skip the prompt.
+dirty_status="$(git -C "$WORKTREE_PATH" status --porcelain)" || error "Could not read status for $WORKTREE_PATH"
+if [ -n "$dirty_status" ]; then
     echo "Warning: Worktree has uncommitted changes:"
     git -C "$WORKTREE_PATH" status --short
     echo ""
@@ -58,15 +85,21 @@ info "Removing worktree at $WORKTREE_PATH"
 # `git worktree remove --force` handles registration plus tracked files,
 # but errors with "Directory not empty" when build caches or framework
 # scratch directories (.vite/, storage/, etc.) were created after the
-# worktree was set up. Treat the failure as expected, prune the registry,
-# and clean up the leftover files ourselves.
-if ! git -C "$MAIN_REPO" worktree remove "$WORKTREE_PATH" --force 2>/dev/null; then
-    info "Cleaning up leftover untracked files"
-    git -C "$MAIN_REPO" worktree prune
-fi
-
-if [ -d "$WORKTREE_PATH" ]; then
-    rm -rf "$WORKTREE_PATH"
+# worktree was set up. Only that failure is expected: clean up the leftover
+# files and prune the registry. Any other failure (a locked worktree,
+# permissions, corrupt state) stops here with Git's error, and nothing is
+# deleted.
+if ! remove_error="$(git -C "$MAIN_REPO" worktree remove "$WORKTREE_PATH" --force 2>&1)"; then
+    case "$remove_error" in
+        *"Directory not empty"*)
+            info "Cleaning up leftover untracked files"
+            rm -rf "$WORKTREE_PATH"
+            git -C "$MAIN_REPO" worktree prune
+            ;;
+        *)
+            error "git worktree remove failed: $remove_error"
+            ;;
+    esac
 fi
 
 # Optionally delete the branch
