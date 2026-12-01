@@ -38,7 +38,7 @@ Step-by-step setup is in [docs/deployment.md](docs/deployment.md).
 
 ## Requirements
 
-- PHP 8.3+, Composer, Node.js `^20.19.0 || >=22.12.0` (required by Vite 8)
+- PHP 8.4.1+ (required by the locked Symfony packages), Composer, Node.js `^20.19.0 || >=22.12.0` (required by Vite 8)
 - Postgres in production (SQLite for local development)
 - An [Anthropic API key](https://platform.claude.com/) for recipe parsing
 - A mail provider for invite emails
