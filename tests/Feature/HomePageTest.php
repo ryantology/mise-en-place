@@ -28,8 +28,8 @@ class HomePageTest extends TestCase
 
         Printer::create([
             'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 9100,
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'shim-token-value',
             'paper_width' => 80,
         ]);
 

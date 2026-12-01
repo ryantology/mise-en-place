@@ -9,6 +9,7 @@ use App\Models\Recipe;
 use App\Services\ReceiptFormatterService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -23,8 +24,10 @@ class PrinterController extends Controller
             return [
                 'id' => $printer->id,
                 'name' => $printer->name,
-                'ip_address' => $printer->ip_address,
-                'port' => $printer->port,
+                'endpoint_url' => $printer->endpoint_url,
+                'cf_access_client_id' => $printer->cf_access_client_id,
+                'has_shim_token' => filled($printer->shim_token),
+                'has_cf_access_client_secret' => filled($printer->cf_access_client_secret),
                 'paper_width' => $printer->paper_width,
                 'condensed' => $printer->condensed,
                 'is_default' => $printer->is_default,
@@ -49,21 +52,23 @@ class PrinterController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'ip_address' => 'required|ip',
-            'port' => 'nullable|integer|min:1|max:65535',
+            'endpoint_url' => 'required|url:https|max:255',
+            'shim_token' => 'required|string',
+            'cf_access_client_id' => 'nullable|string|max:255',
+            'cf_access_client_secret' => 'nullable|string|required_with:cf_access_client_id',
             'paper_width' => 'nullable|integer|in:58,80',
             'condensed' => 'nullable|boolean',
         ]);
 
-        $isDefault = Printer::count() === 0;
-
         Printer::create([
             'name' => $validated['name'],
-            'ip_address' => $validated['ip_address'],
-            'port' => $validated['port'] ?? 9100,
+            'endpoint_url' => rtrim($validated['endpoint_url'], '/'),
+            'shim_token' => $validated['shim_token'],
+            'cf_access_client_id' => $validated['cf_access_client_id'] ?? null,
+            'cf_access_client_secret' => $validated['cf_access_client_secret'] ?? null,
             'paper_width' => $validated['paper_width'] ?? 80,
             'condensed' => $validated['condensed'] ?? false,
-            'is_default' => $isDefault,
+            'is_default' => Printer::count() === 0,
         ]);
 
         return redirect()->route('printers.index')
@@ -74,19 +79,38 @@ class PrinterController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'ip_address' => 'required|ip',
-            'port' => 'nullable|integer|min:1|max:65535',
+            'endpoint_url' => 'required|url:https|max:255',
+            'shim_token' => 'nullable|string',
+            'cf_access_client_id' => 'nullable|string|max:255',
+            'cf_access_client_secret' => 'nullable|string',
             'paper_width' => 'nullable|integer|in:58,80',
             'condensed' => 'nullable|boolean',
         ]);
 
-        $printer->update([
+        $attributes = [
             'name' => $validated['name'],
-            'ip_address' => $validated['ip_address'],
-            'port' => $validated['port'] ?? 9100,
+            'endpoint_url' => rtrim($validated['endpoint_url'], '/'),
+            'cf_access_client_id' => $validated['cf_access_client_id'] ?? null,
             'paper_width' => $validated['paper_width'] ?? 80,
             'condensed' => $validated['condensed'] ?? false,
-        ]);
+        ];
+
+        // Blank secrets mean "keep the stored value"; stored values are never sent to the browser.
+        if (filled($validated['shim_token'] ?? null)) {
+            $attributes['shim_token'] = $validated['shim_token'];
+        }
+
+        if (blank($attributes['cf_access_client_id'])) {
+            $attributes['cf_access_client_secret'] = null;
+        } elseif (filled($validated['cf_access_client_secret'] ?? null)) {
+            $attributes['cf_access_client_secret'] = $validated['cf_access_client_secret'];
+        } elseif (blank($printer->cf_access_client_secret)) {
+            throw ValidationException::withMessages([
+                'cf_access_client_secret' => 'The access client secret is required when a client ID is set.',
+            ]);
+        }
+
+        $printer->update($attributes);
 
         return redirect()->route('printers.index')
             ->with('success', 'Printer updated.');
@@ -151,7 +175,7 @@ class PrinterController extends Controller
 
         try {
             $lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed);
-            $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
+            $formatter->printToNetwork($recipe, (string) $printer->endpoint_url, 9100, $lineWidth);
 
             $printJob->update([
                 'status' => PrintJobStatus::Completed,

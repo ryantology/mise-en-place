@@ -174,7 +174,8 @@ class RecipeControllerTest extends TestCase
 
         $printer = Printer::create([
             'name' => 'Test Printer',
-            'ip_address' => '192.168.1.50',
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'shim-token-value',
             'is_default' => true,
         ]);
         $recipe = Recipe::create([
@@ -217,7 +218,8 @@ class RecipeControllerTest extends TestCase
 
         Printer::create([
             'name' => 'Test Printer',
-            'ip_address' => '192.168.1.50',
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'shim-token-value',
             'is_default' => true,
         ]);
         $recipe = Recipe::create([
