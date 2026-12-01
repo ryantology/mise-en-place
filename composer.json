@@ -10,6 +10,7 @@
         "anthropic-ai/sdk": "^1.15",
         "inertiajs/inertia-laravel": "^3.8",
         "laravel/framework": "^13.0",
+        "laravel/passkeys": "^0.3",
         "laravel/tinker": "^3.0",
         "mike42/escpos-php": "^5.0",
         "symfony/css-selector": "^8.0",

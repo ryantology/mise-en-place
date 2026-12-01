@@ -6,6 +6,7 @@ use Anthropic\Core\Exceptions\APIStatusException;
 use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Models\User;
 use App\Services\ReceiptFormatterService;
 use App\Services\RecipeParserService;
 use GuzzleHttp\Psr7\Request;
@@ -17,6 +18,13 @@ use Tests\TestCase;
 class RecipeControllerTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create());
+    }
 
     public function test_index_page_loads(): void
     {

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Models\User;
 use App\Services\ReceiptFormatterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -11,6 +12,13 @@ use Tests\TestCase;
 class PrinterControllerTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create());
+    }
 
     public function test_printers_page_loads(): void
     {
