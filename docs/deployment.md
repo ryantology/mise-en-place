@@ -58,7 +58,9 @@ Passkeys are tied to the hostname. Set `APP_URL` to `https://mise-en-place.examp
 
 ### Migrations on live data
 
-Never run `php artisan migrate:rollback` against live data. The recipes table migration was renamed to run before the print jobs migration, so a rollback can drop the recipes table (on SQLite in particular). Only move forward with `migrate --force`.
+Avoid `php artisan migrate:rollback` against live data; move forward with `migrate --force` instead. Several migrations are one-way (for example, passwords stay nullable after a rollback), and a rollback drops whatever its batch created.
+
+The recipes table migration was renamed to run before the print jobs migration. On a database that already has a recipes table it is skipped and never recorded, so `migrate:status` lists it as skipped and a rollback cannot drop that table.
 
 ## 2. First admin
 

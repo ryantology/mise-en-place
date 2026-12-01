@@ -38,7 +38,7 @@ Step-by-step setup is in [docs/deployment.md](docs/deployment.md).
 
 ## Requirements
 
-- PHP 8.3+, Composer, Node.js 18+
+- PHP 8.3+, Composer, Node.js `^20.19.0 || >=22.12.0` (required by Vite 8)
 - Postgres in production (SQLite for local development)
 - An [Anthropic API key](https://platform.claude.com/) for recipe parsing
 - A mail provider for invite emails
@@ -52,7 +52,8 @@ npm install && npm run build
 
 cp .env.example .env
 php artisan key:generate
-# Edit .env with your ANTHROPIC_API_KEY
+# Edit .env: set ANTHROPIC_API_KEY, and APP_URL=http://localhost:8000
+# (invite links are built from APP_URL, and passkeys are tied to that host)
 
 touch database/database.sqlite
 php artisan migrate
@@ -63,7 +64,7 @@ php artisan user:invite you@example.com "Your Name" --admin
 php artisan serve
 ```
 
-Passkeys need a secure context, so use `localhost` (not a LAN IP) in the browser.
+Open http://localhost:8000 (the same address as `APP_URL`), then the invite link. Passkeys need a secure context, so use `localhost`, not `127.0.0.1` or a LAN IP.
 
 ## Printers
 
