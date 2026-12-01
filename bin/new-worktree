@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Bootstrap a new git worktree for isolated development
+# Usage: bin/new-worktree <branch-name>
+# Example: bin/new-worktree feature/add-scoring
+#
+# Configuration:
+#   WORKTREE_DIR      Override the worktree base directory
+#                     (defaults to ../worktrees/<repo-name> next to the main repo)
+#
+# Project-specific bootstrap:
+#   If bin/worktree-setup exists and is executable, it runs from inside the
+#   new worktree after dependencies are installed. Use it for things like
+#   database setup, build steps, or framework-specific bootstrap.
+
+# Resolve the main repo (not a worktree) by finding the primary worktree
+SCRIPT_REPO="$(cd "$(dirname "$0")/.." && pwd)"
+MAIN_REPO="$(git -C "$SCRIPT_REPO" worktree list --porcelain | head -1 | sed 's/^worktree //')"
+PROJECT_NAME="$(basename "$MAIN_REPO")"
+
+# Worktree base directory: set WORKTREE_DIR or default to ../worktrees/<repo-name>
+WORKTREE_BASE="${WORKTREE_DIR:-$(dirname "$MAIN_REPO")/worktrees/$PROJECT_NAME}"
+
+# --- Helpers ---
+info()  { printf "\033[1;34m==>\033[0m %s\n" "$1"; }
+warn()  { printf "\033[1;33mWarning:\033[0m %s\n" "$1" >&2; }
+error() { printf "\033[1;31mError:\033[0m %s\n" "$1" >&2; exit 1; }
+
+# --- Validate input ---
+if [ $# -lt 1 ]; then
+    echo "Usage: bin/new-worktree <branch-name>"
+    echo ""
+    echo "Examples:"
+    echo "  bin/new-worktree feature/add-scoring"
+    echo "  bin/new-worktree bugfix/fix-polling"
+    exit 1
+fi
+
+BRANCH="$1"
+# Use the branch name as the directory name (slashes become dashes)
+DIR_NAME="${BRANCH//\//-}"
+WORKTREE_PATH="$WORKTREE_BASE/$DIR_NAME"
+
+# --- Preflight checks ---
+if [ -d "$WORKTREE_PATH" ]; then
+    error "Worktree already exists at $WORKTREE_PATH"
+fi
+
+if ! git -C "$MAIN_REPO" rev-parse --git-dir > /dev/null 2>&1; then
+    error "Not a git repository: $MAIN_REPO"
+fi
+
+# Detect the default branch (e.g. main, master, develop)
+DEFAULT_BRANCH="$(git -C "$MAIN_REPO" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || true)"
+if [ -z "$DEFAULT_BRANCH" ]; then
+    if git -C "$MAIN_REPO" show-ref --verify --quiet refs/heads/main; then
+        DEFAULT_BRANCH="main"
+    elif git -C "$MAIN_REPO" show-ref --verify --quiet refs/heads/master; then
+        DEFAULT_BRANCH="master"
+    else
+        DEFAULT_BRANCH="$(git -C "$MAIN_REPO" rev-parse --abbrev-ref HEAD)"
+    fi
+fi
+
+# --- Create worktree ---
+info "Creating worktree at $WORKTREE_PATH"
+mkdir -p "$WORKTREE_BASE"
+
+# Fetch latest so we can detect remote branches
+git -C "$MAIN_REPO" fetch --quiet || warn "git fetch failed - continuing with local refs"
+
+# Bring the local default branch up to date so new branches never start behind the remote.
+# Fast-forward only: a local default branch with its own commits is left alone.
+if git -C "$MAIN_REPO" show-ref --verify --quiet "refs/remotes/origin/$DEFAULT_BRANCH"; then
+    if [ "$(git -C "$MAIN_REPO" rev-parse --abbrev-ref HEAD)" = "$DEFAULT_BRANCH" ]; then
+        git -C "$MAIN_REPO" merge --ff-only --quiet "origin/$DEFAULT_BRANCH" \
+            && info "Updated $DEFAULT_BRANCH to origin/$DEFAULT_BRANCH" \
+            || warn "Could not fast-forward $DEFAULT_BRANCH (local changes or commits) - branching from origin/$DEFAULT_BRANCH instead"
+    else
+        git -C "$MAIN_REPO" fetch --quiet origin "$DEFAULT_BRANCH:$DEFAULT_BRANCH" \
+            && info "Updated $DEFAULT_BRANCH to origin/$DEFAULT_BRANCH" \
+            || warn "Could not fast-forward $DEFAULT_BRANCH - branching from origin/$DEFAULT_BRANCH instead"
+    fi
+    BASE_REF="origin/$DEFAULT_BRANCH"
+else
+    BASE_REF="$DEFAULT_BRANCH"
+fi
+
+if git -C "$MAIN_REPO" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    # Branch exists locally - check it out into the worktree
+    info "Using existing local branch $BRANCH"
+    git -C "$MAIN_REPO" worktree add "$WORKTREE_PATH" "$BRANCH"
+elif git -C "$MAIN_REPO" show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+    # Branch exists on remote only - check it out (git will auto-track)
+    info "Tracking remote branch origin/$BRANCH"
+    git -C "$MAIN_REPO" worktree add "$WORKTREE_PATH" "$BRANCH"
+else
+    # Brand new branch - create from the default branch
+    # --no-track so the new branch does not treat the default branch as its upstream
+    info "Creating new branch $BRANCH from $BASE_REF"
+    git -C "$MAIN_REPO" worktree add --no-track "$WORKTREE_PATH" -b "$BRANCH" "$BASE_REF"
+fi
+
+cd "$WORKTREE_PATH"
+
+# --- Copy .env from main repo (inherits API keys and local config) ---
+if [ -f "$MAIN_REPO/.env" ]; then
+    info "Copying .env from main repo"
+    cp "$MAIN_REPO/.env" .env
+elif [ -f ".env.example" ]; then
+    info "No .env in main repo - copying .env.example to .env"
+    cp .env.example .env
+fi
+
+# --- Copy Claude Code local settings (inherits permissions and MCP config) ---
+if [ -f "$MAIN_REPO/.claude/settings.local.json" ]; then
+    info "Copying Claude Code local settings"
+    mkdir -p .claude
+    cp "$MAIN_REPO/.claude/settings.local.json" .claude/settings.local.json
+fi
+
+# --- Install dependencies (auto-detected per ecosystem) ---
+# simple-git-hooks needs a .git directory, but worktrees use a .git file.
+# Hooks from the main repo already apply to worktrees, so skip the install step.
+export SKIP_INSTALL_SIMPLE_GIT_HOOKS=1
+
+if [ -f "composer.json" ] && command -v composer >/dev/null 2>&1; then
+    info "Installing PHP dependencies (composer)"
+    composer install --quiet
+fi
+
+if [ -f "package.json" ]; then
+    if [ -f "pnpm-lock.yaml" ] && command -v pnpm >/dev/null 2>&1; then
+        info "Installing Node dependencies (pnpm)"
+        pnpm install --silent
+    elif [ -f "yarn.lock" ] && command -v yarn >/dev/null 2>&1; then
+        info "Installing Node dependencies (yarn)"
+        yarn install --silent
+    elif [ -f "bun.lockb" ] && command -v bun >/dev/null 2>&1; then
+        info "Installing Node dependencies (bun)"
+        bun install --silent
+    elif command -v npm >/dev/null 2>&1; then
+        info "Installing Node dependencies (npm)"
+        npm install --silent
+    fi
+fi
+
+if [ -f "Gemfile" ] && command -v bundle >/dev/null 2>&1; then
+    info "Installing Ruby dependencies (bundler)"
+    bundle install --quiet
+fi
+
+if [ -f "go.mod" ] && command -v go >/dev/null 2>&1; then
+    info "Downloading Go modules"
+    go mod download
+fi
+
+if [ -f "Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+    info "Fetching Rust dependencies (cargo)"
+    cargo fetch --quiet
+fi
+
+# --- Project-specific bootstrap hook ---
+# Drop a bin/worktree-setup script in your repo for project-specific steps
+# (database setup, builds, tests, framework migrations, etc.).
+if [ -x "bin/worktree-setup" ]; then
+    info "Running bin/worktree-setup"
+    if bin/worktree-setup; then
+        printf "\n\033[1;32mWorktree ready!\033[0m\n"
+    else
+        printf "\n\033[1;33mWorktree created but bin/worktree-setup reported errors - check above.\033[0m\n"
+    fi
+else
+    printf "\n\033[1;32mWorktree ready!\033[0m\n"
+fi
+
+echo ""
+echo "Path:   $WORKTREE_PATH"
+echo "Branch: $BRANCH"
+echo ""
+echo "To open Claude Code:"
+echo "  cd $WORKTREE_PATH && claude"
+echo ""
+echo "To remove when done:"
+echo "  bin/remove-worktree $BRANCH"
