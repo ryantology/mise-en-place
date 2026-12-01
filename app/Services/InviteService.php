@@ -49,7 +49,7 @@ class InviteService
      * End every existing session for the user, including "remember me" cookies,
      * so a lost or stolen device cannot stay signed in.
      */
-    private function signOutEverywhere(User $user): void
+    public function signOutEverywhere(User $user): void
     {
         $user->setRememberToken(Str::random(60));
         $user->save();

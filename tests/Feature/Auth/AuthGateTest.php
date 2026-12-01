@@ -28,6 +28,10 @@ class AuthGateTest extends TestCase
             'printers index' => ['GET', '/printers'],
             'printers store' => ['POST', '/printers'],
             'printer destroy' => ['DELETE', '/printers/1'],
+            'users index' => ['GET', '/users'],
+            'users store' => ['POST', '/users'],
+            'users invite' => ['POST', '/users/1/invite'],
+            'users destroy' => ['DELETE', '/users/1'],
             'passkey setup' => ['GET', '/setup-passkey'],
         ];
     }
