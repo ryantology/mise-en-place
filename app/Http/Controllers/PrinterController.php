@@ -9,6 +9,7 @@ use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\PrintShimClient;
 use App\Services\ReceiptFormatterService;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -58,7 +59,7 @@ class PrinterController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'endpoint_url' => 'required|url:https|max:255',
+            'endpoint_url' => self::endpointUrlRules(),
             'shim_token' => 'required|string',
             'cf_access_client_id' => 'nullable|string|max:255',
             'cf_access_client_secret' => 'nullable|string|required_with:cf_access_client_id',
@@ -85,7 +86,7 @@ class PrinterController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'endpoint_url' => 'required|url:https|max:255',
+            'endpoint_url' => self::endpointUrlRules(),
             'shim_token' => 'nullable|string',
             'cf_access_client_id' => 'nullable|string|max:255',
             'cf_access_client_secret' => 'nullable|string',
@@ -154,6 +155,32 @@ class PrinterController extends Controller
     /**
      * Compare endpoints ignoring a trailing slash and the case of the scheme and host.
      */
+    /**
+     * An endpoint is a plain HTTPS base URL. Query strings, fragments and
+     * embedded credentials would leak into every request or hide the real host.
+     *
+     * @return array<int, mixed>
+     */
+    private static function endpointUrlRules(): array
+    {
+        return [
+            'required',
+            'url:https',
+            'max:255',
+            function (string $attribute, mixed $value, Closure $fail): void {
+                $parts = parse_url((string) $value);
+
+                if ($parts === false) {
+                    return;
+                }
+
+                if (isset($parts['query']) || isset($parts['fragment']) || isset($parts['user']) || isset($parts['pass'])) {
+                    $fail('The endpoint URL must not include a query string, fragment or credentials.');
+                }
+            },
+        ];
+    }
+
     private static function sameEndpoint(?string $storedUrl, string $newUrl): bool
     {
         return self::normalizeEndpoint($storedUrl) === self::normalizeEndpoint($newUrl);

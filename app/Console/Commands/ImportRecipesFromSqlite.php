@@ -49,14 +49,20 @@ class ImportRecipesFromSqlite extends Command
         $dryRun = (bool) $this->option('dry-run');
         $imported = 0;
         $skipped = 0;
+        $acceptedKeys = [];
 
         foreach (DB::connection(self::SOURCE_CONNECTION)->table('recipes')->orderBy('id')->cursor() as $row) {
-            if ($row->source_url === self::TEST_PRINT_SOURCE_URL || $this->alreadyImported($row)) {
+            $duplicateKey = $this->duplicateKey($row);
+
+            if ($row->source_url === self::TEST_PRINT_SOURCE_URL
+                || isset($acceptedKeys[$duplicateKey])
+                || $this->alreadyImported($row)) {
                 $skipped++;
 
                 continue;
             }
 
+            $acceptedKeys[$duplicateKey] = true;
             $imported++;
 
             if (! $dryRun) {
@@ -69,6 +75,17 @@ class ImportRecipesFromSqlite extends Command
         $this->info(($dryRun ? 'Would import ' : 'Imported ').$imported.' recipes, skipped '.$skipped.'.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Identify a recipe the way alreadyImported() does, so a dry run skips
+     * repeated source rows just as a real run would.
+     */
+    private function duplicateKey(object $row): string
+    {
+        return $row->source_url === null
+            ? 'title:'.$row->title
+            : 'url:'.$row->source_url;
     }
 
     private function alreadyImported(object $row): bool
