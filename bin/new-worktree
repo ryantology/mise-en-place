@@ -113,6 +113,17 @@ elif [ -f ".env.example" ]; then
     cp .env.example .env
 fi
 
+# --- Keep each worktree on its own SQLite database ---
+# The copied .env may point DB_DATABASE or DB_URL at the main repo's database.
+# Comment them out so Laravel falls back to this worktree's own
+# database/database.sqlite. This runs here, before bin/worktree-setup, so it
+# also protects branches whose setup script predates this guard.
+if [ -f .env ] && grep -qE '^DB_CONNECTION=sqlite' .env && grep -qE '^(DB_DATABASE|DB_URL)=' .env; then
+    warn "Commenting out DB_DATABASE / DB_URL in .env so this worktree uses its own SQLite database"
+    sed -i.bak -E 's/^(DB_DATABASE|DB_URL)=/# Disabled by bin\/new-worktree: &/' .env
+    rm -f .env.bak
+fi
+
 # --- Copy Claude Code local settings (inherits permissions and MCP config) ---
 if [ -f "$MAIN_REPO/.claude/settings.local.json" ]; then
     info "Copying Claude Code local settings"
