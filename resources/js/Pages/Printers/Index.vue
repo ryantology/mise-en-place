@@ -449,6 +449,9 @@ function statusColor(status) {
                             <p v-if="editForm.errors.endpoint_url" class="text-sm text-red-600">
                                 {{ editForm.errors.endpoint_url }}
                             </p>
+                            <p v-else class="text-sm text-muted-foreground">
+                                Changing the URL? Enter the shim token and access client secret again below.
+                            </p>
                         </div>
 
                         <div class="space-y-2">

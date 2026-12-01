@@ -7,6 +7,7 @@ use Anthropic\Core\Exceptions\BadRequestException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use App\Enums\PrintJobSection;
 use App\Enums\PrintJobStatus;
+use App\Exceptions\PrintShimException;
 use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
@@ -177,14 +178,25 @@ class RecipeController extends Controller
             ]);
 
             return back()->with('success', 'Printed successfully.');
-        } catch (\Exception $e) {
-            $printJob->update([
-                'error_message' => $e->getMessage(),
-                'completed_at' => now(),
+        } catch (PrintShimException $exception) {
+            $errorMessage = $exception->getMessage();
+            $flashMessage = "Print failed: {$errorMessage}";
+        } catch (\Throwable $exception) {
+            Log::error('Recipe print failed', [
+                'recipe_id' => $recipe->id,
+                'printer_id' => $printer->id,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
             ]);
-
-            return back()->with('error', "Print failed: {$e->getMessage()}");
+            $errorMessage = $flashMessage = PrinterController::GENERIC_PRINT_FAILURE;
         }
+
+        $printJob->update([
+            'error_message' => $errorMessage,
+            'completed_at' => now(),
+        ]);
+
+        return back()->with('error', $flashMessage);
     }
 
     /**
