@@ -3,8 +3,9 @@
 use App\Http\Controllers\Auth\InviteController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\PrinterController;
-use App\Http\Middleware\EnsurePasskeyRegistrationAllowed;
 use App\Http\Controllers\RecipeController;
+use App\Http\Controllers\UserController;
+use App\Http\Middleware\EnsurePasskeyRegistrationAllowed;
 use App\Models\Printer;
 use App\Models\Recipe;
 use Illuminate\Support\Facades\Route;
@@ -55,4 +56,11 @@ Route::middleware(['auth', 'passkey.setup'])->group(function () {
     Route::delete('printers/{printer}', [PrinterController::class, 'destroy'])->name('printers.destroy');
     Route::patch('printers/{printer}/default', [PrinterController::class, 'setDefault'])->name('printers.setDefault');
     Route::post('printers/{printer}/test-print', [PrinterController::class, 'testPrint'])->name('printers.testPrint');
+
+    Route::middleware('can:admin')->group(function () {
+        Route::get('users', [UserController::class, 'index'])->name('users.index');
+        Route::post('users', [UserController::class, 'store'])->name('users.store');
+        Route::post('users/{user}/invite', [UserController::class, 'invite'])->name('users.invite');
+        Route::delete('users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+    });
 });

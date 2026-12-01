@@ -38,6 +38,13 @@ function signOut() {
                 >
                     Printers
                 </Link>
+                <Link
+                    v-if="page.props.auth?.user?.is_admin"
+                    href="/users"
+                    class="text-[11px] font-medium uppercase tracking-[1.5px] text-muted-foreground hover:text-foreground transition-colors"
+                >
+                    Users
+                </Link>
                 <button
                     type="button"
                     class="text-[11px] font-medium uppercase tracking-[1.5px] text-muted-foreground hover:text-foreground transition-colors"
