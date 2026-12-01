@@ -85,12 +85,15 @@ return [
     |--------------------------------------------------------------------------
     |
     | Here you may specify the middleware applied to passkey management routes
-    | that create or delete passkeys. By default, Laravel's password
-    | confirmation middleware is used.
+    | that create or delete passkeys. This app has no passwords, so instead
+    | it only lets a user manage passkeys when they already have one or
+    | arrived through a still-usable invite. Anyone else is signed out.
     |
     */
 
-    'management_middleware' => [],
+    'management_middleware' => [
+        App\Http\Middleware\EnsurePasskeyRegistrationAllowed::class,
+    ],
 
     /*
     |--------------------------------------------------------------------------

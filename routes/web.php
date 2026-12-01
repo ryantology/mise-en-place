@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\InviteController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\PrinterController;
+use App\Http\Middleware\EnsurePasskeyRegistrationAllowed;
 use App\Http\Controllers\RecipeController;
 use App\Models\Printer;
 use App\Models\Recipe;
@@ -20,7 +21,9 @@ Route::get('invites/{token}', [InviteController::class, 'accept'])
 Route::middleware('auth')->group(function () {
     Route::post('logout', [SessionController::class, 'destroy'])->name('logout');
 
-    Route::get('setup-passkey', [InviteController::class, 'setup'])->name('passkey.setup');
+    Route::get('setup-passkey', [InviteController::class, 'setup'])
+        ->middleware(EnsurePasskeyRegistrationAllowed::class)
+        ->name('passkey.setup');
 });
 
 Route::middleware(['auth', 'passkey.setup'])->group(function () {

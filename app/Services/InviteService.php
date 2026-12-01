@@ -28,6 +28,7 @@ class InviteService
                 ->update(['revoked_at' => now()]);
 
             if ($revokeExistingPasskeys) {
+                $this->signOutEverywhere($user);
                 $user->passkeys()->delete();
             }
 
@@ -42,6 +43,23 @@ class InviteService
         Mail::to($user)->send(new InviteMail($user, $url));
 
         return $url;
+    }
+
+    /**
+     * End every existing session for the user, including "remember me" cookies,
+     * so a lost or stolen device cannot stay signed in.
+     */
+    private function signOutEverywhere(User $user): void
+    {
+        $user->setRememberToken(Str::random(60));
+        $user->save();
+
+        if (config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))
+                ->table(config('session.table'))
+                ->where('user_id', $user->getKey())
+                ->delete();
+        }
     }
 
     /**

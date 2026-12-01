@@ -18,6 +18,11 @@ class InviteController extends Controller
     public const string SESSION_KEY = 'passkey_invite_id';
 
     /**
+     * Shown when an invite link, or the session it opened, is no longer valid.
+     */
+    public const string INVALID_INVITE_MESSAGE = 'This invite link is invalid or has expired. Ask for a new one.';
+
+    /**
      * Sign the invitee in and send them to create their first passkey.
      *
      * The invite is only marked used once a passkey is registered, so a
@@ -29,7 +34,7 @@ class InviteController extends Controller
 
         if ($invite === null) {
             return redirect()->route('login')
-                ->with('error', 'This invite link is invalid or has expired. Ask for a new one.');
+                ->with('error', self::INVALID_INVITE_MESSAGE);
         }
 
         if (Auth::guard('web')->check()) {
