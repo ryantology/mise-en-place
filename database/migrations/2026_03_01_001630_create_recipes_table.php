@@ -11,6 +11,12 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // Renamed to run before print_jobs (Postgres enforces FK targets at creation).
+        // Databases migrated under the old name already have this table.
+        if (Schema::hasTable('recipes')) {
+            return;
+        }
+
         Schema::create('recipes', function (Blueprint $table) {
             $table->id();
             $table->string('title');
