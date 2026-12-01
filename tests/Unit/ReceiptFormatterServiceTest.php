@@ -308,20 +308,21 @@ class ReceiptFormatterServiceTest extends TestCase
         $this->assertStringNotContainsString(str_repeat('=', 42), $output);
     }
 
+    public function test_render_applies_line_width_to_every_section(): void
+    {
+        $output = $this->formatter->render($this->makeRecipe(), 30);
+
+        $this->assertSame(3, substr_count($output, "\x1d\x56"));
+        $this->assertStringContainsString(str_repeat('=', 30), $output);
+        $this->assertStringNotContainsString(str_repeat('=', 42), $output);
+    }
+
     /**
      * Render all sections and return the raw ESC/POS output.
      */
     private function renderAll(Recipe $recipe): string
     {
-        $connector = new DummyPrintConnector;
-        $printer = new Printer($connector);
-
-        $this->formatter->formatAll($printer, $recipe);
-
-        $output = $connector->getData();
-        $printer->close();
-
-        return $output;
+        return $this->formatter->render($recipe);
     }
 
     /**

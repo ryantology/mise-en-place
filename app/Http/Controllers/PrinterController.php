@@ -6,6 +6,7 @@ use App\Enums\PrintJobSection;
 use App\Enums\PrintJobStatus;
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\PrintShimClient;
 use App\Services\ReceiptFormatterService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -133,7 +134,7 @@ class PrinterController extends Controller
             ->with('success', "{$printer->name} is now the default printer.");
     }
 
-    public function testPrint(Printer $printer, ReceiptFormatterService $formatter): RedirectResponse
+    public function testPrint(Printer $printer, ReceiptFormatterService $formatter, PrintShimClient $printShim): RedirectResponse
     {
         $recipe = Recipe::create([
             'title' => 'Test Print',
@@ -175,7 +176,7 @@ class PrinterController extends Controller
 
         try {
             $lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed);
-            $formatter->printToNetwork($recipe, (string) $printer->endpoint_url, 9100, $lineWidth);
+            $printShim->print($printer, $formatter->render($recipe, $lineWidth));
 
             $printJob->update([
                 'status' => PrintJobStatus::Completed,

@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Models\Recipe;
 use Mike42\Escpos\EscposImage;
-use Mike42\Escpos\PrintConnectors\NetworkPrintConnector;
+use Mike42\Escpos\PrintConnectors\DummyPrintConnector;
 use Mike42\Escpos\PrintConnectors\PrintConnector;
 use Mike42\Escpos\Printer;
 
@@ -53,12 +53,20 @@ class ReceiptFormatterService
     ];
 
     /**
-     * Open a network connection to a printer and print all three sections.
+     * Render all three sections, each followed by an auto-cut, to raw ESC/POS bytes.
      */
-    public function printToNetwork(Recipe $recipe, string $ipAddress, int $port, int $lineWidth = 42): void
+    public function render(Recipe $recipe, int $lineWidth = 42): string
     {
-        $connector = new NetworkPrintConnector($ipAddress, $port);
-        $this->printAll($recipe, $connector, $lineWidth);
+        $connector = new DummyPrintConnector;
+        $printer = new Printer($connector);
+
+        try {
+            $this->formatAll($printer, $recipe, $lineWidth);
+
+            return $connector->getData();
+        } finally {
+            $printer->close();
+        }
     }
 
     /**

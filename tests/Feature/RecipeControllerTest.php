@@ -12,6 +12,8 @@ use App\Services\RecipeParserService;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -168,9 +170,7 @@ class RecipeControllerTest extends TestCase
 
     public function test_print_sends_to_default_printer(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')->once();
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['ok' => true])]);
 
         $printer = Printer::create([
             'name' => 'Test Printer',
@@ -210,11 +210,7 @@ class RecipeControllerTest extends TestCase
 
     public function test_print_records_failure_on_error(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')
-                ->once()
-                ->andThrow(new \Exception('Connection refused'));
-        });
+        Http::fake(['printer.example.com/*' => Http::failedConnection()]);
 
         Printer::create([
             'name' => 'Test Printer',
@@ -235,6 +231,85 @@ class RecipeControllerTest extends TestCase
             'recipe_id' => $recipe->id,
             'status' => 'failed',
         ]);
+    }
+
+    public function test_print_sends_rendered_receipt_to_shim(): void
+    {
+        Http::fake(['receipt-printer.example.com/*' => Http::response(['ok' => true])]);
+
+        Printer::create([
+            'name' => 'Narrow Printer',
+            'endpoint_url' => 'https://receipt-printer.example.com',
+            'shim_token' => 'shim-token-value',
+            'paper_width' => 58,
+            'is_default' => true,
+        ]);
+        $recipe = Recipe::create([
+            'title' => 'Print Me',
+            'source_url' => 'https://example.com',
+            'cooking_steps' => [['step' => 1, 'instruction' => 'Boil water.']],
+        ]);
+        $expectedReceipt = (new ReceiptFormatterService)->render($recipe, 30);
+
+        $response = $this->post("/recipes/{$recipe->id}/print");
+
+        $response->assertSessionHas('success');
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://receipt-printer.example.com/print'
+            && $request->body() === $expectedReceipt);
+        $this->assertDatabaseHas('print_jobs', [
+            'recipe_id' => $recipe->id,
+            'status' => 'completed',
+        ]);
+    }
+
+    public function test_print_failure_shows_shim_message(): void
+    {
+        Http::fake(['receipt-printer.example.com/*' => Http::response(['error' => 'printer unreachable'], 502)]);
+
+        Printer::create([
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://receipt-printer.example.com',
+            'shim_token' => 'shim-token-value',
+            'is_default' => true,
+        ]);
+        $recipe = Recipe::create([
+            'title' => 'Print Me',
+            'source_url' => 'https://example.com',
+        ]);
+
+        $response = $this->post("/recipes/{$recipe->id}/print");
+
+        $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'Printer is offline'));
+        $this->assertDatabaseHas('print_jobs', [
+            'recipe_id' => $recipe->id,
+            'status' => 'failed',
+            'error_message' => 'Printer is offline',
+        ]);
+    }
+
+    public function test_print_with_legacy_printer_fails_without_contacting_shim(): void
+    {
+        Http::fake();
+
+        Printer::create([
+            'name' => 'Legacy Printer',
+            'endpoint_url' => null,
+            'shim_token' => null,
+            'is_default' => true,
+        ]);
+        $recipe = Recipe::create([
+            'title' => 'Print Me',
+            'source_url' => 'https://example.com',
+        ]);
+
+        $response = $this->post("/recipes/{$recipe->id}/print");
+
+        $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'missing its print shim settings'));
+        $this->assertDatabaseHas('print_jobs', [
+            'recipe_id' => $recipe->id,
+            'status' => 'failed',
+        ]);
+        Http::assertNothingSent();
     }
 
     public function test_index_shows_recipes_in_list(): void

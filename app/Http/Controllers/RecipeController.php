@@ -10,6 +10,7 @@ use App\Enums\PrintJobStatus;
 use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\PrintShimClient;
 use App\Services\ReceiptFormatterService;
 use App\Services\RecipeParserService;
 use App\Services\RecipeScraperService;
@@ -150,7 +151,7 @@ class RecipeController extends Controller
         return back()->with('success', 'Recipe re-parsed successfully.');
     }
 
-    public function print(Recipe $recipe, ReceiptFormatterService $formatter)
+    public function print(Recipe $recipe, ReceiptFormatterService $formatter, PrintShimClient $printShim)
     {
         $printer = Printer::where('is_default', true)->first()
             ?? Printer::first();
@@ -168,7 +169,7 @@ class RecipeController extends Controller
 
         try {
             $lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed);
-            $formatter->printToNetwork($recipe, (string) $printer->endpoint_url, 9100, $lineWidth);
+            $printShim->print($printer, $formatter->render($recipe, $lineWidth));
 
             $printJob->update([
                 'status' => PrintJobStatus::Completed,
