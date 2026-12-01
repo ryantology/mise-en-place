@@ -17,7 +17,7 @@ Route::get('login', [SessionController::class, 'create'])
     ->name('login');
 
 Route::get('invites/{token}', [InviteController::class, 'accept'])
-    ->middleware('throttle:10,1')
+    ->middleware('throttle:invites')
     ->name('invites.accept');
 
 Route::middleware('auth')->group(function () {

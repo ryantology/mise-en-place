@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\EnsurePasskeyRegistrationAllowed;
+
 return [
 
     /*
@@ -92,7 +94,7 @@ return [
     */
 
     'management_middleware' => [
-        App\Http\Middleware\EnsurePasskeyRegistrationAllowed::class,
+        EnsurePasskeyRegistrationAllowed::class,
     ],
 
     /*
@@ -101,10 +103,11 @@ return [
     |--------------------------------------------------------------------------
     |
     | Middleware used to throttle passkey endpoints. Set to null to disable.
+    | The "passkeys" rate limiter is defined in AppServiceProvider.
     |
     */
 
-    'throttle' => 'throttle:6,1',
+    'throttle' => 'throttle:passkeys',
 
     /*
     |--------------------------------------------------------------------------

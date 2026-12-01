@@ -80,6 +80,18 @@ class AuthGateTest extends TestCase
             );
     }
 
+    public function test_passkey_login_options_are_public(): void
+    {
+        $this->getJson('/passkeys/login/options')->assertOk();
+    }
+
+    public function test_passkey_login_options_allow_several_cancelled_prompts(): void
+    {
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->getJson('/passkeys/login/options')->assertOk();
+        }
+    }
+
     public function test_health_check_stays_public(): void
     {
         $this->get('/up')->assertOk();
