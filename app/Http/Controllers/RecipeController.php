@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use Anthropic\Core\Exceptions\AuthenticationException;
+use Anthropic\Core\Exceptions\BadRequestException;
+use Anthropic\Core\Exceptions\RateLimitException;
 use App\Enums\PrintJobSection;
 use App\Enums\PrintJobStatus;
 use App\Exceptions\RecipeRefusedException;
@@ -183,22 +186,18 @@ class RecipeController extends Controller
         }
     }
 
-    private static function parseApiError(\Exception $e): string
+    /**
+     * Map a parsing failure to a message the user can act on.
+     */
+    private static function parseApiError(\Exception $exception): string
     {
-        $message = $e->getMessage();
-
-        if (str_contains($message, 'credit balance is too low')) {
-            return 'Your Anthropic API credit balance is too low. Please add credits at console.anthropic.com to continue parsing recipes.';
-        }
-
-        if (str_contains($message, 'invalid x-api-key') || str_contains($message, 'invalid api key')) {
-            return 'The Anthropic API key is invalid. Please check your ANTHROPIC_API_KEY configuration.';
-        }
-
-        if ($e instanceof \Anthropic\Core\Exceptions\RateLimitException) {
-            return 'The Anthropic API rate limit has been reached. Please wait a moment and try again.';
-        }
-
-        return 'Failed to parse the recipe. Please try again.';
+        return match (true) {
+            // Low credit balance has no dedicated status code; the API returns it as a 400.
+            $exception instanceof BadRequestException
+                && str_contains(strtolower($exception->getMessage()), 'credit balance is too low') => 'Your Anthropic API credit balance is too low. Please add credits at console.anthropic.com to continue parsing recipes.',
+            $exception instanceof AuthenticationException => 'The Anthropic API key is invalid. Please check your ANTHROPIC_API_KEY configuration.',
+            $exception instanceof RateLimitException => 'The Anthropic API rate limit has been reached. Please wait a moment and try again.',
+            default => 'Failed to parse the recipe. Please try again.',
+        };
     }
 }
