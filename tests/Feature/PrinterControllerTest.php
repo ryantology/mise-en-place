@@ -5,8 +5,9 @@ namespace Tests\Feature;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Models\User;
-use App\Services\ReceiptFormatterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -367,9 +368,7 @@ class PrinterControllerTest extends TestCase
 
     public function test_test_print_creates_job_and_prints(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')->once();
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['ok' => true])]);
 
         $printer = $this->createPrinter();
 
@@ -377,15 +376,13 @@ class PrinterControllerTest extends TestCase
 
         $response->assertRedirect('/printers');
         $response->assertSessionHas('success');
-        // Test recipe and its print job are cleaned up via cascade delete,
-        // so we verify the mock was called (above) and the response was successful.
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://printer.example.com/print'
+            && str_contains($request->body(), 'Test Print'));
     }
 
     public function test_test_print_cleans_up_recipe_on_success(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')->once();
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['ok' => true])]);
 
         $printer = $this->createPrinter();
 
@@ -398,19 +395,13 @@ class PrinterControllerTest extends TestCase
 
     public function test_test_print_records_failure(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')
-                ->once()
-                ->andThrow(new \Exception('Connection refused'));
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['error' => 'printer unreachable'], 502)]);
 
         $printer = $this->createPrinter();
 
         $response = $this->post("/printers/{$printer->id}/test-print");
 
         $response->assertRedirect('/printers');
-        $response->assertSessionHas('error');
-        // Test recipe and its print job are cleaned up via cascade delete,
-        // so we verify the mock threw (above) and the error response was returned.
+        $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'Printer is offline'));
     }
 }
