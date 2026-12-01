@@ -45,21 +45,39 @@ if [ ! -d "$WORKTREE_PATH" ]; then
     error "Worktree not found at $WORKTREE_PATH"
 fi
 
-# Only ever remove a registered linked worktree, never the main checkout or
-# an arbitrary directory that happens to sit in the worktree base.
+# Only ever remove a registered linked worktree that sits directly inside the
+# worktree base: never the base itself, the main checkout, a symlink that
+# resolves somewhere else, or an arbitrary directory in the base.
 WORKTREE_PATH="$(cd "$WORKTREE_PATH" && pwd -P)"
+WORKTREE_BASE_REAL="$(cd "$WORKTREE_BASE" && pwd -P)"
 MAIN_REPO_REAL="$(cd "$MAIN_REPO" && pwd -P)"
+if [ "$(dirname "$WORKTREE_PATH")" != "$WORKTREE_BASE_REAL" ]; then
+    error "$WORKTREE_PATH is not directly inside $WORKTREE_BASE_REAL"
+fi
 if [ "$WORKTREE_PATH" = "$MAIN_REPO_REAL" ]; then
     error "Refusing to remove the main checkout"
 fi
+
+# Find the target among the linked worktrees (every record after the first)
+# and note whether it is locked. Porcelain records are separated by blank
+# lines; a locked worktree has a "locked" or "locked <reason>" line.
 is_registered=false
-while IFS= read -r registered_path; do
+is_locked=false
+while IFS=$'\t' read -r registered_path registered_locked; do
     if [ -d "$registered_path" ] && [ "$(cd "$registered_path" && pwd -P)" = "$WORKTREE_PATH" ]; then
         is_registered=true
+        is_locked="$registered_locked"
     fi
-done < <(git -C "$MAIN_REPO" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
+done < <(git -C "$MAIN_REPO" worktree list --porcelain | awk '
+    /^worktree / { if (path != "" && record > 1) print path "\t" locked; record++; path = substr($0, 10); locked = "false" }
+    /^locked/    { locked = "true" }
+    END          { if (path != "" && record > 1) print path "\t" locked }
+')
 if [ "$is_registered" != true ]; then
     error "$WORKTREE_PATH is not a registered worktree of $MAIN_REPO"
+fi
+if [ "$is_locked" = true ]; then
+    error "$WORKTREE_PATH is locked. Unlock it with 'git worktree unlock' first if you really want to remove it."
 fi
 
 # Read the actual branch name from the worktree before removing it
@@ -85,13 +103,13 @@ info "Removing worktree at $WORKTREE_PATH"
 # `git worktree remove --force` handles registration plus tracked files,
 # but errors with "Directory not empty" when build caches or framework
 # scratch directories (.vite/, storage/, etc.) were created after the
-# worktree was set up. Only that failure is expected: clean up the leftover
-# files and prune the registry. Any other failure (a locked worktree,
-# permissions, corrupt state) stops here with Git's error, and nothing is
-# deleted.
+# worktree was set up. Only that failure, for this exact path, is expected:
+# clean up the leftover files and prune the registry. Locked worktrees were
+# refused above. Any other failure (permissions, corrupt state) stops here
+# with Git's error, and nothing is deleted.
 if ! remove_error="$(git -C "$MAIN_REPO" worktree remove "$WORKTREE_PATH" --force 2>&1)"; then
     case "$remove_error" in
-        *"Directory not empty"*)
+        *"failed to delete '$WORKTREE_PATH': Directory not empty"*)
             info "Cleaning up leftover untracked files"
             rm -rf "$WORKTREE_PATH"
             git -C "$MAIN_REPO" worktree prune
