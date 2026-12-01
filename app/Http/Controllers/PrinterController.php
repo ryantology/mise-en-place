@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\PrintJobSection;
 use App\Enums\PrintJobStatus;
+use App\Exceptions\PrintShimException;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\PrintShimClient;
@@ -11,12 +12,15 @@ use App\Services\ReceiptFormatterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PrinterController extends Controller
 {
+    public const GENERIC_PRINT_FAILURE = 'Print failed. Check the server logs.';
+
     public function index(): Response
     {
         $printers = Printer::with(['printJobs' => function ($query) {
@@ -97,6 +101,10 @@ class PrinterController extends Controller
             'condensed' => $validated['condensed'] ?? false,
         ];
 
+        if (! self::sameEndpoint($printer->endpoint_url, $attributes['endpoint_url'])) {
+            $this->requireSecretsForNewEndpoint($validated, $attributes['cf_access_client_id']);
+        }
+
         // Blank secrets mean "keep the stored value"; stored values are never sent to the browser.
         if (filled($validated['shim_token'] ?? null)) {
             $attributes['shim_token'] = $validated['shim_token'];
@@ -116,6 +124,48 @@ class PrinterController extends Controller
 
         return redirect()->route('printers.index')
             ->with('success', 'Printer updated.');
+    }
+
+    /**
+     * Stored secrets must never follow the printer to a new host, so a changed
+     * endpoint needs every secret entered again.
+     *
+     * @param  array<string, mixed>  $validated
+     *
+     * @throws ValidationException
+     */
+    private function requireSecretsForNewEndpoint(array $validated, ?string $accessClientId): void
+    {
+        $messages = [];
+
+        if (blank($validated['shim_token'] ?? null)) {
+            $messages['shim_token'] = 'Enter the shim token again when changing the endpoint URL.';
+        }
+
+        if (filled($accessClientId) && blank($validated['cf_access_client_secret'] ?? null)) {
+            $messages['cf_access_client_secret'] = 'Enter the access client secret again when changing the endpoint URL.';
+        }
+
+        if ($messages !== []) {
+            throw ValidationException::withMessages($messages);
+        }
+    }
+
+    /**
+     * Compare endpoints ignoring a trailing slash and the case of the scheme and host.
+     */
+    private static function sameEndpoint(?string $storedUrl, string $newUrl): bool
+    {
+        return self::normalizeEndpoint($storedUrl) === self::normalizeEndpoint($newUrl);
+    }
+
+    private static function normalizeEndpoint(?string $url): string
+    {
+        return preg_replace_callback(
+            '#^[a-z][a-z0-9+.-]*://[^/?\#]*#i',
+            fn (array $match): string => strtolower($match[0]),
+            rtrim((string) $url, '/'),
+        );
     }
 
     public function destroy(Printer $printer): RedirectResponse
@@ -193,16 +243,26 @@ class PrinterController extends Controller
 
             return redirect()->route('printers.index')
                 ->with('success', 'Test print sent successfully.');
-        } catch (\Exception $e) {
-            $printJob->update([
-                'error_message' => $e->getMessage(),
-                'completed_at' => now(),
+        } catch (PrintShimException $exception) {
+            $errorMessage = $exception->getMessage();
+            $flashMessage = "Print failed: {$errorMessage}";
+        } catch (\Throwable $exception) {
+            Log::error('Test print failed', [
+                'printer_id' => $printer->id,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
             ]);
-
-            $recipe->delete();
-
-            return redirect()->route('printers.index')
-                ->with('error', "Print failed: {$e->getMessage()}");
+            $errorMessage = $flashMessage = self::GENERIC_PRINT_FAILURE;
         }
+
+        $printJob->update([
+            'error_message' => $errorMessage,
+            'completed_at' => now(),
+        ]);
+
+        $recipe->delete();
+
+        return redirect()->route('printers.index')
+            ->with('error', $flashMessage);
     }
 }

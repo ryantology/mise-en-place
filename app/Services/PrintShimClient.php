@@ -19,6 +19,8 @@ class PrintShimClient
 
     private const UNREACHABLE_MESSAGE = 'Could not reach the print shim. Is the Pi online?';
 
+    private const UNEXPECTED_RESPONSE_MESSAGE = 'Unexpected response from the print shim';
+
     private const REJECTED_CREDENTIALS_MESSAGE = 'Print shim rejected the credentials';
 
     /**
@@ -60,6 +62,10 @@ class PrintShimClient
 
         if (! $response->successful()) {
             return $this->offline($this->failureMessage($response));
+        }
+
+        if (! is_array($response->json()) || ! array_key_exists('ok', $response->json())) {
+            return $this->offline(self::UNEXPECTED_RESPONSE_MESSAGE);
         }
 
         return [

@@ -6,6 +6,7 @@ use App\Exceptions\PrintShimException;
 use App\Models\Printer;
 use App\Services\PrintShimClient;
 use Closure;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -72,7 +73,7 @@ class PrintShimClientTest extends TestCase
     }
 
     /**
-     * @return array<string, array{Closure|\GuzzleHttp\Promise\PromiseInterface, string}>
+     * @return array<string, array{Closure|PromiseInterface, string}>
      */
     public static function failures(): array
     {
@@ -92,7 +93,7 @@ class PrintShimClientTest extends TestCase
     }
 
     #[DataProvider('failures')]
-    public function test_print_failures_become_clear_messages(Closure|\GuzzleHttp\Promise\PromiseInterface $response, string $expectedMessage): void
+    public function test_print_failures_become_clear_messages(Closure|PromiseInterface $response, string $expectedMessage): void
     {
         Http::fake(['receipt-printer.example.com/*' => $response]);
 
@@ -172,6 +173,17 @@ class PrintShimClientTest extends TestCase
 
         $this->assertFalse($status['online']);
         $this->assertSame('Print shim rejected the credentials', $status['message']);
+    }
+
+    public function test_status_reports_unexpected_response_for_non_shim_page(): void
+    {
+        Http::fake(['receipt-printer.example.com/*' => Http::response('<html>Sign in</html>', 200)]);
+
+        $status = (new PrintShimClient)->status($this->makePrinter());
+
+        $this->assertFalse($status['online']);
+        $this->assertFalse($status['printer_reachable']);
+        $this->assertSame('Unexpected response from the print shim', $status['message']);
     }
 
     public function test_status_reports_offline_without_http_call_when_shim_settings_are_missing(): void

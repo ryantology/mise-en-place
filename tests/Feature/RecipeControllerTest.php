@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class RecipeControllerTest extends TestCase
@@ -285,6 +286,32 @@ class RecipeControllerTest extends TestCase
             'status' => 'failed',
             'error_message' => 'Printer is offline',
         ]);
+    }
+
+    public function test_print_hides_unexpected_error_details(): void
+    {
+        Http::fake();
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('render')->andThrow(new RuntimeException('/secret/path/font.otf missing'));
+        });
+        Printer::create([
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://receipt-printer.example.com',
+            'shim_token' => 'shim-token-value',
+            'is_default' => true,
+        ]);
+        $recipe = Recipe::create([
+            'title' => 'Print Me',
+            'source_url' => 'https://example.com',
+        ]);
+
+        $response = $this->post("/recipes/{$recipe->id}/print");
+
+        $response->assertSessionHas('error', 'Print failed. Check the server logs.');
+        $printJob = $recipe->printJobs()->sole();
+        $this->assertSame('failed', $printJob->status->value);
+        $this->assertStringNotContainsString('/secret/path', (string) $printJob->error_message);
+        Http::assertNothingSent();
     }
 
     public function test_print_with_legacy_printer_fails_without_contacting_shim(): void

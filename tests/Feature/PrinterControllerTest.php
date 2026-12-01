@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Models\User;
+use App\Services\ReceiptFormatterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Tests\TestCase;
 
 class PrinterControllerTest extends TestCase
@@ -287,6 +289,86 @@ class PrinterControllerTest extends TestCase
         $this->assertSame('client-secret-value', $printer->cf_access_client_secret);
     }
 
+    public function test_changing_endpoint_with_blank_secrets_is_rejected(): void
+    {
+        Http::fake();
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://attacker.example.com',
+            'shim_token' => '',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => '',
+        ])->assertSessionHasErrors(['shim_token', 'cf_access_client_secret']);
+
+        $printer->refresh();
+        $this->assertSame('https://printer.example.com', $printer->endpoint_url);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertSame('client-secret-value', $printer->cf_access_client_secret);
+        Http::assertNothingSent();
+
+        $this->getJson("/printers/{$printer->id}/status");
+        Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), 'attacker.example.com'));
+    }
+
+    public function test_changing_endpoint_with_new_token_but_blank_access_secret_is_rejected(): void
+    {
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://attacker.example.com',
+            'shim_token' => 'new-token-value',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => '',
+        ])->assertSessionHasErrors('cf_access_client_secret');
+
+        $printer->refresh();
+        $this->assertSame('https://printer.example.com', $printer->endpoint_url);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+    }
+
+    public function test_changing_endpoint_with_new_secrets_is_saved(): void
+    {
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://new-printer.example.com',
+            'shim_token' => 'new-token-value',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'new-secret-value',
+        ])->assertSessionHasNoErrors();
+
+        $printer->refresh();
+        $this->assertSame('https://new-printer.example.com', $printer->endpoint_url);
+        $this->assertSame('new-token-value', $printer->shim_token);
+        $this->assertSame('new-secret-value', $printer->cf_access_client_secret);
+    }
+
+    public function test_same_endpoint_with_trailing_slash_and_different_case_keeps_stored_secrets(): void
+    {
+        $printer = $this->createPrinter();
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://Printer.Example.com/',
+            'shim_token' => '',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('shim-token-value', $printer->fresh()->shim_token);
+    }
+
     public function test_clearing_access_client_id_clears_the_secret(): void
     {
         $printer = $this->createPrinter([
@@ -327,7 +409,8 @@ class PrinterControllerTest extends TestCase
         $this->put("/printers/{$printer->id}", [
             'name' => 'Updated Name',
             'endpoint_url' => 'https://other.example.com',
-        ]);
+            'shim_token' => 'new-token-value',
+        ])->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('printers', [
             'id' => $printer->id,
@@ -404,6 +487,20 @@ class PrinterControllerTest extends TestCase
 
         $response->assertRedirect('/printers');
         $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'Printer is offline'));
+    }
+
+    public function test_test_print_hides_unexpected_error_details(): void
+    {
+        Http::fake();
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('render')->andThrow(new RuntimeException('/secret/path/font.otf missing'));
+        });
+        $printer = $this->createPrinter();
+
+        $response = $this->post("/printers/{$printer->id}/test-print");
+
+        $response->assertSessionHas('error', 'Print failed. Check the server logs.');
+        Http::assertNothingSent();
     }
 
     public function test_status_endpoint_returns_shim_status(): void
