@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Exceptions\InviteEmailFailedException;
 use App\Mail\InviteMail;
 use App\Models\Invite;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Throwable;
 
 class InviteService
 {
@@ -16,6 +18,8 @@ class InviteService
      *
      * Earlier unused invites for the user stop working. When requested, the
      * user's existing passkeys are deleted so they must register a new one.
+     *
+     * @throws InviteEmailFailedException after the invite is saved, when the email cannot be sent
      */
     public function issue(User $user, bool $revokeExistingPasskeys = false): string
     {
@@ -40,7 +44,11 @@ class InviteService
 
         $url = route('invites.accept', $token);
 
-        Mail::to($user)->send(new InviteMail($user, $url));
+        try {
+            Mail::to($user)->send(new InviteMail($user, $url));
+        } catch (Throwable $exception) {
+            throw new InviteEmailFailedException('The invite email could not be sent.', previous: $exception);
+        }
 
         return $url;
     }

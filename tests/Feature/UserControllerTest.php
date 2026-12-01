@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
 
 class UserControllerTest extends TestCase
@@ -127,6 +128,45 @@ class UserControllerTest extends TestCase
 
         $this->assertSame(1, $member->passkeys()->count());
         Mail::assertSent(InviteMail::class, 1);
+    }
+
+    public function test_invite_email_failure_on_store_keeps_user_and_shows_error(): void
+    {
+        $this->breakMailer();
+        $admin = User::factory()->admin()->withPasskey()->create();
+
+        $this->actingAs($admin)
+            ->post('/users', ['email' => 'cook@example.com', 'name' => 'Cook'])
+            ->assertRedirect('/users')
+            ->assertSessionHas('error', self::MAIL_FAILURE_MESSAGE);
+
+        $user = User::where('email', 'cook@example.com')->first();
+        $this->assertNotNull($user);
+        $this->assertSame(1, $user->invites()->count());
+    }
+
+    public function test_invite_email_failure_on_resend_shows_error(): void
+    {
+        $this->breakMailer();
+        $admin = User::factory()->admin()->withPasskey()->create();
+        $member = User::factory()->withPasskey()->create();
+
+        $this->actingAs($admin)
+            ->post("/users/{$member->id}/invite")
+            ->assertRedirect('/users')
+            ->assertSessionHas('error', self::MAIL_FAILURE_MESSAGE);
+
+        $this->assertSame(1, $member->invites()->count());
+    }
+
+    private const MAIL_FAILURE_MESSAGE = 'Saved, but the invite email could not be sent. Check the mail settings, then use Send invite to try again.';
+
+    /**
+     * Make every outgoing mail fail the way an unreachable SMTP server would.
+     */
+    private function breakMailer(): void
+    {
+        Mail::shouldReceive('to')->andThrow(new TransportException('Connection refused'));
     }
 
     public function test_admin_cannot_remove_themselves(): void

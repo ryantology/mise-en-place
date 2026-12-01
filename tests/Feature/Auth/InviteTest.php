@@ -82,6 +82,16 @@ class InviteTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_invite_link_guessing_is_throttled_separately_from_passkey_sign_in(): void
+    {
+        for ($attempt = 1; $attempt <= 10; $attempt++) {
+            $this->getJson('/passkeys/login/options')->assertOk();
+            $this->get('/invites/'.Str::random(64))->assertRedirect('/login');
+        }
+
+        $this->get('/invites/'.Str::random(64))->assertTooManyRequests();
+    }
+
     public function test_reissued_invite_invalidates_the_older_link(): void
     {
         $user = User::factory()->create();

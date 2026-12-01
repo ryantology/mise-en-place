@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\InviteEmailFailedException;
 use App\Models\User;
 use App\Services\InviteService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -44,7 +46,11 @@ class UserController extends Controller
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
         ]);
 
-        $inviteService->inviteNewUser($validated['email'], $validated['name']);
+        try {
+            $inviteService->inviteNewUser($validated['email'], $validated['name']);
+        } catch (InviteEmailFailedException $exception) {
+            return $this->inviteEmailFailed($exception);
+        }
 
         return redirect()->route('users.index')
             ->with('success', "Invite sent to {$validated['email']}.");
@@ -56,10 +62,30 @@ class UserController extends Controller
             'revoke_existing' => 'nullable|boolean',
         ]);
 
-        $inviteService->issue($user, (bool) ($validated['revoke_existing'] ?? false));
+        try {
+            $inviteService->issue($user, (bool) ($validated['revoke_existing'] ?? false));
+        } catch (InviteEmailFailedException $exception) {
+            return $this->inviteEmailFailed($exception);
+        }
 
         return redirect()->route('users.index')
             ->with('success', "Invite sent to {$user->email}.");
+    }
+
+    /**
+     * The invite was saved but not emailed. Log the cause without the invite URL.
+     */
+    private function inviteEmailFailed(InviteEmailFailedException $exception): RedirectResponse
+    {
+        $cause = $exception->getPrevious() ?? $exception;
+
+        Log::error('Invite email could not be sent', [
+            'exception' => $cause::class,
+            'message' => $cause->getMessage(),
+        ]);
+
+        return redirect()->route('users.index')
+            ->with('error', 'Saved, but the invite email could not be sent. Check the mail settings, then use Send invite to try again.');
     }
 
     public function destroy(Request $request, User $user, InviteService $inviteService): RedirectResponse
