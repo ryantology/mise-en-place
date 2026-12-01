@@ -1,6 +1,6 @@
 <script setup>
 import { Head, router, useForm, useHttp, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -48,9 +48,16 @@ function checkPrinterStatus(printer) {
         });
 }
 
-onMounted(() => {
-    props.printers.forEach(checkPrinterStatus);
-});
+function checkMissingPrinterStatuses() {
+    props.printers
+        .filter((printer) => !printerStatuses.value[printer.id])
+        .forEach(checkPrinterStatus);
+}
+
+onMounted(checkMissingPrinterStatuses);
+
+// Newly added printers get one check; no polling
+watch(() => props.printers.map((printer) => printer.id), checkMissingPrinterStatuses);
 
 const flashSuccess = computed(() => page.props.flash?.success);
 const flashError = computed(() => page.props.flash?.error);
@@ -104,9 +111,12 @@ function openEditDialog(printer) {
 function updatePrinter() {
     editForm.put(`/printers/${editingPrinter.value.id}`, {
         onSuccess: () => {
+            const editedPrinter = editingPrinter.value;
             editForm.reset();
             showEditDialog.value = false;
             editingPrinter.value = null;
+            delete printerStatuses.value[editedPrinter.id];
+            checkPrinterStatus(editedPrinter);
         },
     });
 }
