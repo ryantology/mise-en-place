@@ -26,6 +26,11 @@ class InviteService
         $token = Str::random(64);
 
         DB::transaction(function () use ($user, $revokeExistingPasskeys, $token) {
+            // Serialize with other invites for this user and with passkey
+            // registration, which takes the same lock (EnsurePasskeyRegistrationAllowed).
+            // SQLite ignores row locks; Postgres in production honors them.
+            User::query()->whereKey($user->getKey())->lockForUpdate()->first();
+
             $user->invites()
                 ->whereNull('used_at')
                 ->whereNull('revoked_at')
@@ -47,7 +52,7 @@ class InviteService
         try {
             Mail::to($user)->send(new InviteMail($user, $url));
         } catch (Throwable $exception) {
-            throw new InviteEmailFailedException('The invite email could not be sent.', previous: $exception);
+            throw new InviteEmailFailedException('The invite email could not be sent.', $url, $exception);
         }
 
         return $url;

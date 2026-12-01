@@ -14,6 +14,10 @@ return new class extends Migration
         });
     }
 
+    /**
+     * The nullable password is intentionally one-way: passkey-only users have
+     * no password, so restoring NOT NULL would fail on their rows.
+     */
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table) {
