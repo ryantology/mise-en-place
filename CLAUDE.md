@@ -18,9 +18,9 @@ When making structural changes to the project, check if CLAUDE.md needs a corres
 
 ## Project Overview
 
-Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app is self-hosted on a local server (Raspberry Pi or similar) and prints directly to network printers via TCP. A Cloudflare tunnel can optionally expose the app to the internet.
+Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app runs on Laravel Cloud (Postgres) behind passkey-only login, and prints through a small print shim at home that is reached via a Cloudflare Tunnel.
 
-**Stack:** Laravel 13 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + SQLite
+**Stack:** Laravel 13 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + Postgres in production (SQLite locally and in tests)
 
 ## Common Commands
 
@@ -32,7 +32,11 @@ npm run build               # Production build
 
 # Database
 php artisan migrate         # Run migrations
-php artisan migrate:fresh   # Reset and re-run all migrations
+php artisan migrate:fresh   # Reset and re-run all migrations (local only; never rollback or fresh against live data)
+
+# App-specific
+php artisan user:invite {email} {name} [--admin] [--revoke-existing]   # Email a single-use passkey invite (also prints the link)
+php artisan recipes:import-sqlite {path} [--dry-run]                   # One-time copy of recipes from an old SQLite file
 
 # Testing
 php artisan test                              # Run all tests
@@ -53,17 +57,30 @@ bin/remove-worktree feature/some-change   # Remove the worktree and optionally d
 
 ## Architecture
 
-### Self-Hosted Architecture
+### Cloud App + Home Print Shim
 
-A single Laravel + Inertia/Vue application that runs on a local server (Raspberry Pi, Linux box, or macOS machine). The app manages recipes, parses them via the Claude API, and prints directly to network printers over TCP. No separate print agent or WebSocket infrastructure is needed.
+The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recipes (Claude API), stores them, renders receipts to ESC/POS bytes, and sends those bytes over HTTPS to a print shim running at home on the Raspberry Pi. The shim (separate repository, written in Go) listens on 127.0.0.1 behind a Cloudflare Tunnel with a Cloudflare Access service token, and writes the bytes to the printer. Nothing polls the app, and there are no queue workers or scheduler, so the app can hibernate. Mail and printing are synchronous.
+
+### Authentication
+
+- Passkeys only (`laravel/passkeys`, `@laravel/passkeys`). No passwords, magic links, social login, or sign-up.
+- Every route requires `auth` and `passkey.setup` except the login page, passkey login endpoints, the invite link, and `/up`.
+- Users are created by invite. `InviteService` issues single-use invite links (`Invite` model, 24 hour expiry, a new invite voids earlier unused ones) and `InviteMail` is sent synchronously. The link signs the person in for passkey setup only (`/setup-passkey`).
+- `EnsurePasskeySetUp` sends users without a passkey to setup; `EnsurePasskeyRegistrationAllowed` limits who may register passkeys.
+- `is_admin` users pass the `admin` gate and manage household members on `/users`. Admin can only be granted from the console (`user:invite --admin`).
+- `/account` lets a user add and remove passkeys. The last passkey cannot be removed.
 
 ### Backend Structure
 - **Services** (`app/Services/`): Business logic
   - `RecipeScraperService` — URL scraping, JSON-LD extraction, DOM parsing
   - `RecipeParserService` — Claude API integration for recipe formatting
-  - `ReceiptFormatterService` — Recipe data to ESC/POS commands, handles direct network printing via `NetworkPrintConnector`
-- **Models** (`app/Models/`): Eloquent models with JSON cast fields
+  - `ReceiptFormatterService` — Recipe data to ESC/POS bytes (`render()`, using a `DummyPrintConnector`); CJK text uses the bundled font in `resources/fonts` (config `services.receipt.cjk_font`)
+  - `PrintShimClient` — Posts rendered bytes to `{endpoint_url}/print` (Bearer token plus Cloudflare Access headers, 15 second timeout), reads `/status`, and maps failures to clear messages
+  - `InviteService` — Creates users and invites, voids older invites, sends `InviteMail`
+- **Models** (`app/Models/`): Eloquent models with JSON cast fields (`Recipe`, `PrintJob`, `Printer`, `User`, `Invite`)
 - **Controllers** (`app/Http/Controllers/`): Thin controllers that delegate to services
+- **Middleware**: `EnsurePasskeySetUp`, `EnsurePasskeyRegistrationAllowed`
+- **Commands** (`app/Console/Commands/`): `user:invite`, `recipes:import-sqlite`
 
 ### Frontend Structure
 - **Pages** (`resources/js/Pages/`): Inertia page components
@@ -73,11 +90,12 @@ A single Laravel + Inertia/Vue application that runs on a local server (Raspberr
 ### Key Domain Models
 - `Recipe` — The core entity. Stores raw scraped content and parsed JSON for each of the three sections (shopping_list, mise_en_place, cooking_steps)
 - `PrintJob` — Tracks print requests. Links a recipe to a printer via `printer_id` with status tracking (completed/failed)
-- `Printer` — A network printer on the local network. Stores name, ip_address, port, paper_width, and is_default flag.
+- `Printer` - A printer reached through a print shim. Fields: name, `endpoint_url` (shim base URL), `shim_token` (encrypted), `cf_access_client_id`, `cf_access_client_secret` (encrypted), paper_width, condensed, is_default. Secrets are write-only in the UI.
+- `User` / `Invite` - Household members (passkey login, `is_admin`) and their single-use invite links.
 
 ### Recipe Data Flow
 ```
-URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob → ReceiptFormatterService → NetworkPrintConnector → Printer (TCP)
+URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob → ReceiptFormatterService::render() (bytes) → PrintShimClient (HTTPS POST /print) → Cloudflare Tunnel → shim → Printer
 ```
 
 ### Print Job State Machine
@@ -225,16 +243,21 @@ When you need documentation for external libraries (Laravel, Vue, Inertia.js, Ta
 ## Environment Variables
 
 Key environment variables (see `.env.example`):
-- `ANTHROPIC_API_KEY` — Required for recipe parsing via Claude API
-- Cloudflare tunnel configuration is optional and external to the app
+- `ANTHROPIC_API_KEY` - Required for recipe parsing via Claude API
+- `APP_URL` - Must be the production hostname before anyone registers a passkey (passkeys are bound to it)
+- `DB_*` - Postgres in production; `SESSION_DRIVER=database`, `CACHE_STORE=database`, `QUEUE_CONNECTION=sync`
+- `MAIL_*` - A real provider in production. `MAIL_MAILER=log` writes invite links into the log.
+- `PASSKEYS_USER_HANDLE_SECRET` - Optional, defaults to `APP_KEY`
+- Shim endpoint, token, and Cloudflare Access credentials are stored per printer in the database, not in env vars
 
 ## Print System Notes
 
-- Printer: Epson TM-T88VI (refurbished, Ethernet) — ESC/POS over raw TCP port 9100
-- Printer library: `mike42/escpos-php`
+- Printer: Epson TM-T88VI, USB only, plugged into an always-on Raspberry Pi. The Pi exposes it on TCP 9100 (or the shim writes to the USB device directly) behind the print shim.
+- Printer library: `mike42/escpos-php`, rendering into a `DummyPrintConnector`; the app never opens a connection to the printer itself
 - 80mm paper width = ~48 characters at Font A
-- App connects directly to printers via TCP. Printer IP/port configured in the Printers management page.
+- Printer endpoint and credentials are configured in the Printers management page. Printing stays synchronous; an offline shim fails immediately and nothing is queued.
 - Three auto-cut receipts per print: Shopping List, Mise En Place, Cooking Steps
+- Deployment runbook: `docs/deployment.md`. Never run `migrate:rollback` against live data.
 
 ===
 
