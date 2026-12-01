@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use Database\Factories\InviteFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Invite extends Model
 {
-    /** @use HasFactory<\Database\Factories\InviteFactory> */
+    /** @use HasFactory<InviteFactory> */
     use HasFactory;
 
     /**

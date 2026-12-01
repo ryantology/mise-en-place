@@ -74,9 +74,9 @@ The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recip
 - **Services** (`app/Services/`): Business logic
   - `RecipeScraperService` — URL scraping, JSON-LD extraction, DOM parsing
   - `RecipeParserService` — Claude API integration for recipe formatting
-  - `ReceiptFormatterService` — Recipe data to ESC/POS bytes (`render()`, using a `DummyPrintConnector`); CJK text uses the bundled font in `resources/fonts` (config `services.receipt.cjk_font`)
-  - `PrintShimClient` — Posts rendered bytes to `{endpoint_url}/print` (Bearer token plus Cloudflare Access headers, 15 second timeout), reads `/status`, and maps failures to clear messages
-  - `InviteService` — Creates users and invites, voids older invites, sends `InviteMail`
+  - `ReceiptFormatterService` - Recipe data to ESC/POS bytes (`render()`, using a `DummyPrintConnector`); CJK text uses the bundled font in `resources/fonts` (config `services.receipt.cjk_font`)
+  - `PrintShimClient` - Posts rendered bytes to `{endpoint_url}/print` (Bearer token plus Cloudflare Access headers, 15 second timeout), reads `/status`, and maps failures to clear messages
+  - `InviteService` - Creates users and invites, voids older invites, sends `InviteMail`
 - **Models** (`app/Models/`): Eloquent models with JSON cast fields (`Recipe`, `PrintJob`, `Printer`, `User`, `Invite`)
 - **Controllers** (`app/Http/Controllers/`): Thin controllers that delegate to services
 - **Middleware**: `EnsurePasskeySetUp`, `EnsurePasskeyRegistrationAllowed`
