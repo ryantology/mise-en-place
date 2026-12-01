@@ -28,6 +28,7 @@ class AuthGateTest extends TestCase
             'printers index' => ['GET', '/printers'],
             'printers store' => ['POST', '/printers'],
             'printer destroy' => ['DELETE', '/printers/1'],
+            'passkey setup' => ['GET', '/setup-passkey'],
         ];
     }
 
@@ -62,7 +63,7 @@ class AuthGateTest extends TestCase
 
     public function test_shared_auth_user_includes_admin_flag(): void
     {
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->admin()->withPasskey()->create();
 
         $this->actingAs($admin)
             ->get('/')

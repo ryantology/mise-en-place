@@ -1,9 +1,13 @@
 <script setup>
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import { usePasskeyVerify } from '@laravel/passkeys/vue';
+import { computed } from 'vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+
+const page = usePage();
+const flashError = computed(() => page.props.flash?.error);
 
 const { verify, isLoading, error, isSupported } = usePasskeyVerify({
     autofill: true,
@@ -20,6 +24,10 @@ const { verify, isLoading, error, isSupported } = usePasskeyVerify({
                 <h1 class="text-center font-display text-[26px] text-foreground">
                     Mise En Place
                 </h1>
+
+                <div v-if="flashError" class="rounded-md border border-destructive/50 bg-destructive/10 p-3">
+                    <p class="text-sm text-destructive">{{ flashError }}</p>
+                </div>
 
                 <form class="space-y-4" @submit.prevent="verify">
                     <div class="space-y-2">
