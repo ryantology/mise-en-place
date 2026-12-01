@@ -4,12 +4,20 @@ namespace Tests\Feature;
 
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class HomePageTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->withPasskey()->create());
+    }
 
     public function test_home_page_loads_with_recipe_and_printer_data(): void
     {
@@ -20,8 +28,8 @@ class HomePageTest extends TestCase
 
         Printer::create([
             'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 9100,
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'shim-token-value',
             'paper_width' => 80,
         ]);
 

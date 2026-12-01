@@ -1,6 +1,6 @@
 # Mise En Place
 
-A self-hosted recipe formatting tool that uses AI to format into three clean sections (Shopping List, Mise En Place, Cooking Steps), and prints each section to a thermal receipt printer with auto-cut between sections.
+A recipe formatting tool that uses AI to format into three clean sections (Shopping List, Mise En Place, Cooking Steps), and prints each section to a thermal receipt printer with auto-cut between sections.
 
 One of the most important parts is normalizing the weights and measures as well as putting ALL dry ingredients first.
 
@@ -28,90 +28,56 @@ The three sections follow the culinary concept of *mise en place* ("everything i
 |---------|-----------------|
 | ![Recipes list](docs/images/screenshot-recipes.png) | ![Printed receipts hanging in a kitchen](docs/images/printed-receipts.jpg) |
 
+## How It Is Hosted
+
+- **The app** runs on [Laravel Cloud](https://cloud.laravel.com/) (Postgres, sessions and cache in the database, no queue workers or scheduler, so it can hibernate when idle).
+- **Login** is passkeys only. There is no sign-up: an admin sends invite emails (`php artisan user:invite {email} {name} --admin` for the first admin), and each invite link is single-use and expires after 24 hours.
+- **Printing** goes through a small print shim that runs at home next to the printer (the print shim repository). The app renders ESC/POS bytes and posts them over HTTPS to the shim, which is reached through a Cloudflare Tunnel protected by a Cloudflare Access service token. Nothing at home accepts inbound connections.
+
+Step-by-step setup is in [docs/deployment.md](docs/deployment.md).
+
 ## Requirements
 
-- PHP 8.3+
-- Composer
-- Node.js 18+ (for building frontend assets)
-- SQLite
+- PHP 8.4.1+ (required by the locked Symfony packages), Composer, Node.js `^20.19.0 || >=22.12.0` (required by Vite 8)
+- Postgres in production (SQLite for local development)
 - An [Anthropic API key](https://platform.claude.com/) for recipe parsing
-- A network-connected ESC/POS thermal printer (optional but pretty much the whole point)
+- A mail provider for invite emails
+- An ESC/POS thermal printer plus the print shim at home (optional but pretty much the whole point). Uses [mike42/escpos-php](https://github.com/mike42/escpos-php). Tested on the Epson TM-T88VI.
 
-### Self-Hosting on a Raspberry Pi
-
-Mise En Place is designed to run on a Raspberry Pi or similar low-power server on your home network.
-
-### Recommended Printer
-
-The app communicates directly over TCP on port 9100. Any ESC/POS compatible thermal printer with a network interface should work. Uses [mike42/escpos-php](https://github.com/mike42/escpos-php).
-Tested on:
-* Epson TM-T88V 
-
-## Quick setup
+## Local development
 
 ```bash
-# Install PHP and required extensions
-sudo apt install php php-sqlite3 php-xml php-curl php-mbstring composer
-
-# Clone and install
-git clone https://github.com/your-username/mise-en-place.git
-cd mise-en-place
-composer install --no-dev
+composer install
 npm install && npm run build
 
-# Configure
 cp .env.example .env
 php artisan key:generate
-# Edit .env with your ANTHROPIC_API_KEY
+# Edit .env: set ANTHROPIC_API_KEY, and APP_URL=http://localhost:8000
+# (invite links are built from APP_URL, and passkeys are tied to that host)
 
-# Set up database
 touch database/database.sqlite
 php artisan migrate
 
-# Start the server (accessible from your local network)
-php artisan serve --host=0.0.0.0
+# Create your account (with MAIL_MAILER=log the link is also printed)
+php artisan user:invite you@example.com "Your Name" --admin
+
+php artisan serve
 ```
 
-Visit `http://localhost:8000` in your browser. Or replace localhost with address of your PI.
+Open http://localhost:8000 (the same address as `APP_URL`), then the invite link. Passkeys need a secure context, so use `localhost`, not `127.0.0.1` or a LAN IP.
 
-### Printer Setup
+## Printers
 
-1. Connect your thermal printer to the same network as the server
-2. Find the printer's IP address (check the printer's network settings or your router's DHCP table)
-3. Open the app and navigate to **Printers**
-4. Click **Add Printer** and enter the name, IP address, and port (default: 9100)
-5. Use **Test Print** to verify the connection
+Open **Printers** in the app and add a printer with the shim's endpoint URL, its bearer token, and (when the shim is behind Cloudflare Access) the service token id and secret. Choose 80mm or 58mm paper. **Test Print** checks the whole path.
 
-The app supports both 80mm and 58mm paper widths.
-
-
-### Running as a service
-
-Create a systemd service to keep the app running:
+## Importing recipes from an older install
 
 ```bash
-sudo tee /etc/systemd/system/mise-en-place.service << 'EOF'
-[Unit]
-Description=Mise En Place
-After=network.target
-
-[Service]
-User=pi
-WorkingDirectory=/home/pi/mise-en-place
-ExecStart=/usr/bin/php artisan serve --host=0.0.0.0 --port=8000
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl enable mise-en-place
-sudo systemctl start mise-en-place
+php artisan recipes:import-sqlite /path/to/database.sqlite --dry-run
+php artisan recipes:import-sqlite /path/to/database.sqlite
 ```
 
-### Remote access with Cloudflare Tunnel (optional)
-
-To access the app from outside your local network, you can set up a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). See [docs/deployment.md](docs/deployment.md) for detailed instructions.
+Recipes whose source URL already exists are skipped. Print jobs and printers are not copied.
 
 ## Contributing
 

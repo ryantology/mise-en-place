@@ -1,6 +1,6 @@
 <script setup>
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { Head, router, useForm, useHttp, usePage } from '@inertiajs/vue3';
+import { computed, onMounted, ref, watch } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +16,60 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+// Print shim status, requested once per printer after mount (no polling)
+const statusHttp = useHttp({});
+const printerStatuses = ref({});
+
+const statusBadges = {
+    checking: { label: 'Checking', classes: 'text-gray-600 bg-gray-50 border-gray-200' },
+    online: { label: 'Online', classes: 'text-green-700 bg-green-50 border-green-200' },
+    unreachable: { label: 'Printer unreachable', classes: 'text-amber-700 bg-amber-50 border-amber-200' },
+    offline: { label: 'Offline', classes: 'text-red-700 bg-red-50 border-red-200' },
+};
+
+function statusBadge(printer) {
+    const status = printerStatuses.value[printer.id];
+    if (!status) return { ...statusBadges.checking, title: '' };
+    if (!status.online) return { ...statusBadges.offline, title: status.message ?? '' };
+    if (!status.printer_reachable) return { ...statusBadges.unreachable, title: status.message ?? '' };
+    return { ...statusBadges.online, title: '' };
+}
+
+// Latest status request per printer; a response from an older request is ignored
+const statusRequestGenerations = {};
+
+function checkPrinterStatus(printer) {
+    const generation = (statusRequestGenerations[printer.id] ?? 0) + 1;
+    statusRequestGenerations[printer.id] = generation;
+    const isLatest = () => statusRequestGenerations[printer.id] === generation;
+
+    return statusHttp
+        .get(`/printers/${printer.id}/status`, {
+            onSuccess: (status) => {
+                if (isLatest()) {
+                    printerStatuses.value[printer.id] = status;
+                }
+            },
+        })
+        .catch(() => {
+            if (isLatest()) {
+                printerStatuses.value[printer.id] = { online: false, printer_reachable: false, message: null };
+            }
+        });
+}
+
+function checkMissingPrinterStatuses() {
+    props.printers
+        .filter((printer) => !printerStatuses.value[printer.id])
+        .forEach(checkPrinterStatus);
+}
+
+onMounted(checkMissingPrinterStatuses);
+
+// Newly added printers get one check; no polling
+watch(() => props.printers.map((printer) => printer.id), checkMissingPrinterStatuses);
+
 const flashSuccess = computed(() => page.props.flash?.success);
 const flashError = computed(() => page.props.flash?.error);
 
@@ -23,8 +77,10 @@ const flashError = computed(() => page.props.flash?.error);
 const showAddDialog = ref(false);
 const form = useForm({
     name: '',
-    ip_address: '',
-    port: 9100,
+    endpoint_url: '',
+    shim_token: '',
+    cf_access_client_id: '',
+    cf_access_client_secret: '',
     paper_width: 80,
     condensed: false,
 });
@@ -43,8 +99,10 @@ const showEditDialog = ref(false);
 const editingPrinter = ref(null);
 const editForm = useForm({
     name: '',
-    ip_address: '',
-    port: 9100,
+    endpoint_url: '',
+    shim_token: '',
+    cf_access_client_id: '',
+    cf_access_client_secret: '',
     paper_width: 80,
     condensed: false,
 });
@@ -52,8 +110,10 @@ const editForm = useForm({
 function openEditDialog(printer) {
     editingPrinter.value = printer;
     editForm.name = printer.name;
-    editForm.ip_address = printer.ip_address;
-    editForm.port = printer.port;
+    editForm.endpoint_url = printer.endpoint_url ?? '';
+    editForm.shim_token = '';
+    editForm.cf_access_client_id = printer.cf_access_client_id ?? '';
+    editForm.cf_access_client_secret = '';
     editForm.paper_width = printer.paper_width;
     editForm.condensed = printer.condensed;
     showEditDialog.value = true;
@@ -62,9 +122,12 @@ function openEditDialog(printer) {
 function updatePrinter() {
     editForm.put(`/printers/${editingPrinter.value.id}`, {
         onSuccess: () => {
+            const editedPrinter = editingPrinter.value;
             editForm.reset();
             showEditDialog.value = false;
             editingPrinter.value = null;
+            delete printerStatuses.value[editedPrinter.id];
+            checkPrinterStatus(editedPrinter);
         },
     });
 }
@@ -150,6 +213,13 @@ function statusColor(status) {
                             >
                                 Default
                             </span>
+                            <span
+                                class="text-xs font-medium border rounded-full px-2 py-0.5"
+                                :class="statusBadge(printer).classes"
+                                :title="statusBadge(printer).title"
+                            >
+                                {{ statusBadge(printer).label }}
+                            </span>
                         </div>
                         <div class="flex items-center gap-2">
                             <Button
@@ -189,7 +259,8 @@ function statusColor(status) {
                 </CardHeader>
                 <CardContent>
                     <p class="text-sm text-muted-foreground mb-3">
-                        {{ printer.ip_address }}:{{ printer.port }}
+                        {{ printer.endpoint_url || 'No endpoint set' }}
+                        <span v-if="!printer.has_shim_token" class="ml-2 text-red-600">Token missing</span>
                         <span class="ml-2">{{ printer.paper_width }}mm paper</span>
                         <span v-if="printer.condensed" class="ml-2">Condensed</span>
                     </p>
@@ -238,7 +309,7 @@ function statusColor(status) {
                 <DialogHeader>
                     <DialogTitle>Add Printer</DialogTitle>
                     <DialogDescription>
-                        Connect to a thermal printer on your local network.
+                        Connect to a print shim that is attached to your thermal printer.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -258,32 +329,63 @@ function statusColor(status) {
                         </div>
 
                         <div class="space-y-2">
-                            <Label for="printer-ip">IP Address</Label>
+                            <Label for="printer-endpoint">Shim URL</Label>
                             <Input
-                                id="printer-ip"
-                                v-model="form.ip_address"
-                                placeholder="e.g. 192.168.1.50"
-                                :class="{ 'border-red-500': form.errors.ip_address }"
+                                id="printer-endpoint"
+                                v-model="form.endpoint_url"
+                                placeholder="https://receipt-printer.example.com"
+                                :class="{ 'border-red-500': form.errors.endpoint_url }"
                             />
-                            <p v-if="form.errors.ip_address" class="text-sm text-red-600">
-                                {{ form.errors.ip_address }}
+                            <p v-if="form.errors.endpoint_url" class="text-sm text-red-600">
+                                {{ form.errors.endpoint_url }}
                             </p>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-4">
-                            <div class="space-y-2">
-                                <Label for="printer-port">Port</Label>
-                                <Input
-                                    id="printer-port"
-                                    v-model.number="form.port"
-                                    type="number"
-                                    :class="{ 'border-red-500': form.errors.port }"
-                                />
-                                <p v-if="form.errors.port" class="text-sm text-red-600">
-                                    {{ form.errors.port }}
-                                </p>
-                            </div>
+                        <div class="space-y-2">
+                            <Label for="printer-token">Shim Token</Label>
+                            <Input
+                                id="printer-token"
+                                v-model="form.shim_token"
+                                type="password"
+                                autocomplete="off"
+                                placeholder="Shim token"
+                                :class="{ 'border-red-500': form.errors.shim_token }"
+                            />
+                            <p v-if="form.errors.shim_token" class="text-sm text-red-600">
+                                {{ form.errors.shim_token }}
+                            </p>
+                        </div>
 
+                        <div class="space-y-2">
+                            <Label for="printer-access-id">Access Client ID (optional)</Label>
+                            <Input
+                                id="printer-access-id"
+                                v-model="form.cf_access_client_id"
+                                autocomplete="off"
+                                placeholder="Cloudflare Access client ID"
+                                :class="{ 'border-red-500': form.errors.cf_access_client_id }"
+                            />
+                            <p v-if="form.errors.cf_access_client_id" class="text-sm text-red-600">
+                                {{ form.errors.cf_access_client_id }}
+                            </p>
+                        </div>
+
+                        <div class="space-y-2">
+                            <Label for="printer-access-secret">Access Client Secret</Label>
+                            <Input
+                                id="printer-access-secret"
+                                v-model="form.cf_access_client_secret"
+                                type="password"
+                                autocomplete="off"
+                                placeholder="Access client secret"
+                                :class="{ 'border-red-500': form.errors.cf_access_client_secret }"
+                            />
+                            <p v-if="form.errors.cf_access_client_secret" class="text-sm text-red-600">
+                                {{ form.errors.cf_access_client_secret }}
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
                             <div class="space-y-2">
                                 <Label for="printer-paper">Paper Width</Label>
                                 <select
@@ -348,32 +450,66 @@ function statusColor(status) {
                         </div>
 
                         <div class="space-y-2">
-                            <Label for="edit-printer-ip">IP Address</Label>
+                            <Label for="edit-printer-endpoint">Shim URL</Label>
                             <Input
-                                id="edit-printer-ip"
-                                v-model="editForm.ip_address"
-                                placeholder="e.g. 192.168.1.50"
-                                :class="{ 'border-red-500': editForm.errors.ip_address }"
+                                id="edit-printer-endpoint"
+                                v-model="editForm.endpoint_url"
+                                placeholder="https://receipt-printer.example.com"
+                                :class="{ 'border-red-500': editForm.errors.endpoint_url }"
                             />
-                            <p v-if="editForm.errors.ip_address" class="text-sm text-red-600">
-                                {{ editForm.errors.ip_address }}
+                            <p v-if="editForm.errors.endpoint_url" class="text-sm text-red-600">
+                                {{ editForm.errors.endpoint_url }}
+                            </p>
+                            <p v-else class="text-sm text-muted-foreground">
+                                Changing the URL? Enter the shim token and access client secret again below.
                             </p>
                         </div>
 
-                        <div class="grid grid-cols-3 gap-4">
-                            <div class="space-y-2">
-                                <Label for="edit-printer-port">Port</Label>
-                                <Input
-                                    id="edit-printer-port"
-                                    v-model.number="editForm.port"
-                                    type="number"
-                                    :class="{ 'border-red-500': editForm.errors.port }"
-                                />
-                                <p v-if="editForm.errors.port" class="text-sm text-red-600">
-                                    {{ editForm.errors.port }}
-                                </p>
-                            </div>
+                        <div class="space-y-2">
+                            <Label for="edit-printer-token">Shim Token</Label>
+                            <Input
+                                id="edit-printer-token"
+                                v-model="editForm.shim_token"
+                                type="password"
+                                autocomplete="off"
+                                placeholder="Leave blank to keep"
+                                :class="{ 'border-red-500': editForm.errors.shim_token }"
+                            />
+                            <p v-if="editForm.errors.shim_token" class="text-sm text-red-600">
+                                {{ editForm.errors.shim_token }}
+                            </p>
+                        </div>
 
+                        <div class="space-y-2">
+                            <Label for="edit-printer-access-id">Access Client ID (optional)</Label>
+                            <Input
+                                id="edit-printer-access-id"
+                                v-model="editForm.cf_access_client_id"
+                                autocomplete="off"
+                                placeholder="Cloudflare Access client ID"
+                                :class="{ 'border-red-500': editForm.errors.cf_access_client_id }"
+                            />
+                            <p v-if="editForm.errors.cf_access_client_id" class="text-sm text-red-600">
+                                {{ editForm.errors.cf_access_client_id }}
+                            </p>
+                        </div>
+
+                        <div class="space-y-2">
+                            <Label for="edit-printer-access-secret">Access Client Secret</Label>
+                            <Input
+                                id="edit-printer-access-secret"
+                                v-model="editForm.cf_access_client_secret"
+                                type="password"
+                                autocomplete="off"
+                                placeholder="Leave blank to keep"
+                                :class="{ 'border-red-500': editForm.errors.cf_access_client_secret }"
+                            />
+                            <p v-if="editForm.errors.cf_access_client_secret" class="text-sm text-red-600">
+                                {{ editForm.errors.cf_access_client_secret }}
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4">
                             <div class="space-y-2">
                                 <Label for="edit-printer-paper">Paper Width</Label>
                                 <select

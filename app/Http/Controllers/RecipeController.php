@@ -7,9 +7,11 @@ use Anthropic\Core\Exceptions\BadRequestException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use App\Enums\PrintJobSection;
 use App\Enums\PrintJobStatus;
+use App\Exceptions\PrintShimException;
 use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Services\PrintShimClient;
 use App\Services\ReceiptFormatterService;
 use App\Services\RecipeParserService;
 use App\Services\RecipeScraperService;
@@ -150,7 +152,7 @@ class RecipeController extends Controller
         return back()->with('success', 'Recipe re-parsed successfully.');
     }
 
-    public function print(Recipe $recipe, ReceiptFormatterService $formatter)
+    public function print(Recipe $recipe, ReceiptFormatterService $formatter, PrintShimClient $printShim)
     {
         $printer = Printer::where('is_default', true)->first()
             ?? Printer::first();
@@ -168,7 +170,7 @@ class RecipeController extends Controller
 
         try {
             $lineWidth = ReceiptFormatterService::lineWidth($printer->paper_width, $printer->condensed);
-            $formatter->printToNetwork($recipe, $printer->ip_address, $printer->port, $lineWidth);
+            $printShim->print($printer, $formatter->render($recipe, $lineWidth));
 
             $printJob->update([
                 'status' => PrintJobStatus::Completed,
@@ -176,14 +178,25 @@ class RecipeController extends Controller
             ]);
 
             return back()->with('success', 'Printed successfully.');
-        } catch (\Exception $e) {
-            $printJob->update([
-                'error_message' => $e->getMessage(),
-                'completed_at' => now(),
+        } catch (PrintShimException $exception) {
+            $errorMessage = $exception->getMessage();
+            $flashMessage = "Print failed: {$errorMessage}";
+        } catch (\Throwable $exception) {
+            Log::error('Recipe print failed', [
+                'recipe_id' => $recipe->id,
+                'printer_id' => $printer->id,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
             ]);
-
-            return back()->with('error', "Print failed: {$e->getMessage()}");
+            $errorMessage = $flashMessage = PrinterController::GENERIC_PRINT_FAILURE;
         }
+
+        $printJob->update([
+            'error_message' => $errorMessage,
+            'completed_at' => now(),
+        ]);
+
+        return back()->with('error', $flashMessage);
     }
 
     /**

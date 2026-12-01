@@ -40,4 +40,8 @@ return [
         ],
     ],
 
+    'receipt' => [
+        'cjk_font' => resource_path('fonts/NotoSansCJKsc-Regular.otf'),
+    ],
+
 ];

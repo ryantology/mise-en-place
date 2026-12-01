@@ -308,20 +308,66 @@ class ReceiptFormatterServiceTest extends TestCase
         $this->assertStringNotContainsString(str_repeat('=', 42), $output);
     }
 
+    public function test_render_applies_line_width_to_every_section(): void
+    {
+        $output = $this->formatter->render($this->makeRecipe(), 30);
+
+        $this->assertSame(3, substr_count($output, "\x1d\x56"));
+        $this->assertStringContainsString(str_repeat('=', 30), $output);
+        $this->assertStringNotContainsString(str_repeat('=', 42), $output);
+    }
+
+    public function test_cjk_title_prints_as_an_image_with_the_bundled_font(): void
+    {
+        config(['services.receipt.cjk_font' => resource_path('fonts/NotoSansCJKsc-Regular.otf')]);
+        $recipe = $this->makeRecipe(['title' => 'Taiwanese Braised Minced Pork Over Rice (肉燥饭)']);
+
+        $output = $this->formatter->render($recipe);
+
+        $this->assertStringContainsString("\x1dv0", $output);
+        $this->assertStringNotContainsString('肉燥饭', $output);
+    }
+
+    public function test_japanese_kana_prints_as_an_image(): void
+    {
+        config(['services.receipt.cjk_font' => resource_path('fonts/NotoSansCJKsc-Regular.otf')]);
+        $recipe = $this->makeRecipe([
+            'cooking_steps' => [['step' => 1, 'instruction' => 'みりん を 加える']],
+        ]);
+
+        $output = $this->formatter->render($recipe);
+
+        $this->assertStringContainsString("\x1dv0", $output);
+        $this->assertStringNotContainsString('みりん', $output);
+    }
+
+    public function test_missing_cjk_font_throws_instead_of_printing_garbage(): void
+    {
+        config(['services.receipt.cjk_font' => '/nonexistent/font.otf']);
+        $recipe = $this->makeRecipe(['title' => '肉燥饭']);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('CJK font not found');
+
+        $this->formatter->render($recipe);
+    }
+
+    public function test_non_cjk_recipe_does_not_need_the_font(): void
+    {
+        config(['services.receipt.cjk_font' => '/nonexistent/font.otf']);
+
+        $output = $this->formatter->render($this->makeRecipe());
+
+        $this->assertStringNotContainsString("\x1dv0", $output);
+        $this->assertStringContainsString('Test Recipe', $output);
+    }
+
     /**
      * Render all sections and return the raw ESC/POS output.
      */
     private function renderAll(Recipe $recipe): string
     {
-        $connector = new DummyPrintConnector;
-        $printer = new Printer($connector);
-
-        $this->formatter->formatAll($printer, $recipe);
-
-        $output = $connector->getData();
-        $printer->close();
-
-        return $output;
+        return $this->formatter->render($recipe);
     }
 
     /**

@@ -7,6 +7,17 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
+     * Renamed to run before print_jobs (Postgres enforces FK targets at creation).
+     * Databases migrated under the old name already have this table, so the
+     * migration is skipped there. A skipped migration is not recorded, so a
+     * rollback can never drop a recipes table this migration did not create.
+     */
+    public function shouldRun(): bool
+    {
+        return ! Schema::hasTable('recipes');
+    }
+
+    /**
      * Run the migrations.
      */
     public function up(): void

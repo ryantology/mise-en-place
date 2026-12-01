@@ -4,13 +4,52 @@ namespace Tests\Feature;
 
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Models\User;
 use App\Services\ReceiptFormatterService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Tests\TestCase;
 
 class PrinterControllerTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->withPasskey()->create());
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function printerPayload(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'shim-token-value',
+        ], $overrides);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function createPrinter(array $overrides = []): Printer
+    {
+        return Printer::create(array_merge([
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'shim-token-value',
+            'is_default' => true,
+        ], $overrides));
+    }
 
     public function test_printers_page_loads(): void
     {
@@ -22,11 +61,9 @@ class PrinterControllerTest extends TestCase
 
     public function test_printers_page_shows_printers(): void
     {
-        Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 9100,
-            'is_default' => true,
+        $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
         ]);
 
         $response = $this->get('/printers');
@@ -35,19 +72,31 @@ class PrinterControllerTest extends TestCase
             ->component('Printers/Index')
             ->has('printers', 1)
             ->where('printers.0.name', 'Kitchen Printer')
-            ->where('printers.0.ip_address', '192.168.1.50')
-            ->where('printers.0.port', 9100)
+            ->where('printers.0.endpoint_url', 'https://printer.example.com')
+            ->where('printers.0.cf_access_client_id', 'client-id.example.com')
+            ->where('printers.0.has_shim_token', true)
+            ->where('printers.0.has_cf_access_client_secret', true)
             ->where('printers.0.is_default', true)
         );
     }
 
+    public function test_printers_page_never_sends_secrets(): void
+    {
+        $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $response = $this->get('/printers');
+
+        $response->assertInertia(fn ($page) => $page->where('printers.0.has_shim_token', true));
+        $this->assertStringNotContainsString('shim-token-value', $response->getContent());
+        $this->assertStringNotContainsString('client-secret-value', $response->getContent());
+    }
+
     public function test_printers_page_includes_recent_jobs(): void
     {
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
         $recipe = Recipe::create([
             'title' => 'Test Recipe',
             'source_url' => 'https://example.com',
@@ -72,26 +121,35 @@ class PrinterControllerTest extends TestCase
 
     public function test_create_printer(): void
     {
-        $response = $this->post('/printers', [
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 9100,
-        ]);
+        $response = $this->post('/printers', $this->printerPayload([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]));
 
         $response->assertRedirect('/printers');
         $this->assertDatabaseHas('printers', [
             'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 9100,
+            'endpoint_url' => 'https://printer.example.com',
+            'cf_access_client_id' => 'client-id.example.com',
         ]);
+
+        $printer = Printer::firstOrFail();
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertSame('client-secret-value', $printer->cf_access_client_secret);
+    }
+
+    public function test_create_printer_strips_trailing_slash_from_endpoint(): void
+    {
+        $this->post('/printers', $this->printerPayload([
+            'endpoint_url' => 'https://printer.example.com/',
+        ]));
+
+        $this->assertDatabaseHas('printers', ['endpoint_url' => 'https://printer.example.com']);
     }
 
     public function test_first_printer_is_default(): void
     {
-        $this->post('/printers', [
-            'name' => 'First',
-            'ip_address' => '192.168.1.50',
-        ]);
+        $this->post('/printers', $this->printerPayload(['name' => 'First']));
 
         $this->assertDatabaseHas('printers', [
             'name' => 'First',
@@ -101,16 +159,9 @@ class PrinterControllerTest extends TestCase
 
     public function test_second_printer_is_not_default(): void
     {
-        Printer::create([
-            'name' => 'First',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $this->createPrinter(['name' => 'First']);
 
-        $this->post('/printers', [
-            'name' => 'Second',
-            'ip_address' => '192.168.1.51',
-        ]);
+        $this->post('/printers', $this->printerPayload(['name' => 'Second']));
 
         $this->assertDatabaseHas('printers', [
             'name' => 'Second',
@@ -120,82 +171,110 @@ class PrinterControllerTest extends TestCase
 
     public function test_create_printer_requires_name(): void
     {
-        $response = $this->post('/printers', [
-            'name' => '',
-            'ip_address' => '192.168.1.50',
-        ]);
+        $response = $this->post('/printers', $this->printerPayload(['name' => '']));
 
         $response->assertSessionHasErrors('name');
     }
 
-    public function test_create_printer_requires_ip_address(): void
+    public function test_create_printer_requires_endpoint_url(): void
     {
-        $response = $this->post('/printers', [
-            'name' => 'Kitchen Printer',
-            'ip_address' => '',
-        ]);
+        $response = $this->post('/printers', $this->printerPayload(['endpoint_url' => '']));
 
-        $response->assertSessionHasErrors('ip_address');
+        $response->assertSessionHasErrors('endpoint_url');
     }
 
-    public function test_create_printer_validates_ip_address_format(): void
+    public function test_create_printer_requires_https_endpoint(): void
     {
-        $response = $this->post('/printers', [
-            'name' => 'Kitchen Printer',
-            'ip_address' => 'not-an-ip',
-        ]);
+        $this->post('/printers', $this->printerPayload(['endpoint_url' => 'http://printer.example.com']))
+            ->assertSessionHasErrors('endpoint_url');
 
-        $response->assertSessionHasErrors('ip_address');
+        $this->post('/printers', $this->printerPayload(['endpoint_url' => 'not-a-url']))
+            ->assertSessionHasErrors('endpoint_url');
+
+        $this->assertDatabaseCount('printers', 0);
     }
 
-    public function test_create_printer_validates_port_is_numeric(): void
+    /**
+     * @return list<string>
+     */
+    private static function endpointUrlsWithExtraParts(): array
     {
-        $response = $this->post('/printers', [
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 'abc',
-        ]);
-
-        $response->assertSessionHasErrors('port');
+        return [
+            'https://printer.example.com/?token=abc',
+            'https://printer.example.com/#section',
+            'https://user:secret@printer.example.com',
+            'https://user@printer.example.com',
+        ];
     }
 
-    public function test_create_printer_defaults_port_to_9100(): void
+    public function test_create_printer_rejects_endpoint_with_query_fragment_or_credentials(): void
     {
-        $this->post('/printers', [
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-        ]);
+        foreach (self::endpointUrlsWithExtraParts() as $endpointUrl) {
+            $this->post('/printers', $this->printerPayload(['endpoint_url' => $endpointUrl]))
+                ->assertSessionHasErrors('endpoint_url');
+        }
 
-        $this->assertDatabaseHas('printers', [
-            'name' => 'Kitchen Printer',
-            'port' => 9100,
-        ]);
+        $this->assertDatabaseCount('printers', 0);
+    }
+
+    public function test_update_printer_rejects_endpoint_with_query_fragment_or_credentials(): void
+    {
+        $printer = $this->createPrinter();
+
+        foreach (self::endpointUrlsWithExtraParts() as $endpointUrl) {
+            $this->put("/printers/{$printer->id}", $this->printerPayload(['endpoint_url' => $endpointUrl]))
+                ->assertSessionHasErrors('endpoint_url');
+        }
+
+        $this->assertSame('https://printer.example.com', $printer->fresh()->endpoint_url);
+    }
+
+    public function test_create_printer_requires_shim_token(): void
+    {
+        $response = $this->post('/printers', $this->printerPayload(['shim_token' => '']));
+
+        $response->assertSessionHasErrors('shim_token');
+    }
+
+    public function test_create_printer_requires_secret_when_client_id_given(): void
+    {
+        $response = $this->post('/printers', $this->printerPayload([
+            'cf_access_client_id' => 'client-id.example.com',
+        ]));
+
+        $response->assertSessionHasErrors('cf_access_client_secret');
     }
 
     public function test_create_printer_validates_paper_width(): void
     {
-        $response = $this->post('/printers', [
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'paper_width' => 60,
-        ]);
+        $response = $this->post('/printers', $this->printerPayload(['paper_width' => 60]));
 
         $response->assertSessionHasErrors('paper_width');
     }
 
+    public function test_secrets_are_encrypted_at_rest(): void
+    {
+        $this->post('/printers', $this->printerPayload([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]));
+
+        $raw = DB::table('printers')->first();
+
+        $this->assertNotSame('shim-token-value', $raw->shim_token);
+        $this->assertNotSame('client-secret-value', $raw->cf_access_client_secret);
+        $this->assertStringNotContainsString('shim-token-value', $raw->shim_token);
+        $this->assertStringNotContainsString('client-secret-value', $raw->cf_access_client_secret);
+    }
+
     public function test_update_printer(): void
     {
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'port' => 9100,
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
 
         $response = $this->put("/printers/{$printer->id}", [
             'name' => 'Office Printer',
-            'ip_address' => '192.168.1.100',
-            'port' => 9200,
+            'endpoint_url' => 'https://office.example.com/',
+            'shim_token' => 'new-token-value',
             'paper_width' => 58,
             'condensed' => true,
         ]);
@@ -204,41 +283,169 @@ class PrinterControllerTest extends TestCase
         $this->assertDatabaseHas('printers', [
             'id' => $printer->id,
             'name' => 'Office Printer',
-            'ip_address' => '192.168.1.100',
-            'port' => 9200,
+            'endpoint_url' => 'https://office.example.com',
             'paper_width' => 58,
             'condensed' => true,
         ]);
+        $this->assertSame('new-token-value', $printer->fresh()->shim_token);
     }
 
-    public function test_update_printer_validates_ip_address(): void
+    public function test_update_printer_validates_endpoint_url(): void
     {
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
 
         $response = $this->put("/printers/{$printer->id}", [
             'name' => 'Kitchen Printer',
-            'ip_address' => 'not-an-ip',
+            'endpoint_url' => 'http://printer.example.com',
         ]);
 
-        $response->assertSessionHasErrors('ip_address');
+        $response->assertSessionHasErrors('endpoint_url');
+    }
+
+    public function test_update_with_blank_secrets_keeps_stored_values(): void
+    {
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Renamed',
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => '',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => '',
+        ])->assertSessionHasNoErrors();
+
+        $printer->refresh();
+        $this->assertSame('Renamed', $printer->name);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertSame('client-id.example.com', $printer->cf_access_client_id);
+        $this->assertSame('client-secret-value', $printer->cf_access_client_secret);
+    }
+
+    public function test_changing_endpoint_with_blank_secrets_is_rejected(): void
+    {
+        Http::fake();
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://attacker.example.com',
+            'shim_token' => '',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => '',
+        ])->assertSessionHasErrors(['shim_token', 'cf_access_client_secret']);
+
+        $printer->refresh();
+        $this->assertSame('https://printer.example.com', $printer->endpoint_url);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertSame('client-secret-value', $printer->cf_access_client_secret);
+        Http::assertNothingSent();
+
+        $this->getJson("/printers/{$printer->id}/status");
+        Http::assertNotSent(fn (HttpRequest $request) => str_contains($request->url(), 'attacker.example.com'));
+    }
+
+    public function test_changing_endpoint_with_new_token_but_blank_access_secret_is_rejected(): void
+    {
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://attacker.example.com',
+            'shim_token' => 'new-token-value',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => '',
+        ])->assertSessionHasErrors('cf_access_client_secret');
+
+        $printer->refresh();
+        $this->assertSame('https://printer.example.com', $printer->endpoint_url);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+    }
+
+    public function test_changing_endpoint_with_new_secrets_is_saved(): void
+    {
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://new-printer.example.com',
+            'shim_token' => 'new-token-value',
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'new-secret-value',
+        ])->assertSessionHasNoErrors();
+
+        $printer->refresh();
+        $this->assertSame('https://new-printer.example.com', $printer->endpoint_url);
+        $this->assertSame('new-token-value', $printer->shim_token);
+        $this->assertSame('new-secret-value', $printer->cf_access_client_secret);
+    }
+
+    public function test_same_endpoint_with_trailing_slash_and_different_case_keeps_stored_secrets(): void
+    {
+        $printer = $this->createPrinter();
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://Printer.Example.com/',
+            'shim_token' => '',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('shim-token-value', $printer->fresh()->shim_token);
+    }
+
+    public function test_clearing_access_client_id_clears_the_secret(): void
+    {
+        $printer = $this->createPrinter([
+            'cf_access_client_id' => 'client-id.example.com',
+            'cf_access_client_secret' => 'client-secret-value',
+        ]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://printer.example.com',
+            'cf_access_client_id' => '',
+            'cf_access_client_secret' => '',
+        ])->assertSessionHasNoErrors();
+
+        $printer->refresh();
+        $this->assertNull($printer->cf_access_client_id);
+        $this->assertNull($printer->cf_access_client_secret);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+    }
+
+    public function test_adding_client_id_on_update_requires_a_secret(): void
+    {
+        $printer = $this->createPrinter();
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://printer.example.com',
+            'cf_access_client_id' => 'client-id.example.com',
+        ])->assertSessionHasErrors('cf_access_client_secret');
+
+        $this->assertNull($printer->fresh()->cf_access_client_id);
     }
 
     public function test_update_printer_does_not_change_default_status(): void
     {
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
 
         $this->put("/printers/{$printer->id}", [
             'name' => 'Updated Name',
-            'ip_address' => '192.168.1.100',
-        ]);
+            'endpoint_url' => 'https://other.example.com',
+            'shim_token' => 'new-token-value',
+        ])->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('printers', [
             'id' => $printer->id,
@@ -248,10 +455,7 @@ class PrinterControllerTest extends TestCase
 
     public function test_delete_printer(): void
     {
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-        ]);
+        $printer = $this->createPrinter(['is_default' => false]);
 
         $response = $this->delete("/printers/{$printer->id}");
 
@@ -261,11 +465,7 @@ class PrinterControllerTest extends TestCase
 
     public function test_can_delete_default_printer_even_if_only_one(): void
     {
-        $printer = Printer::create([
-            'name' => 'Only Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter(['name' => 'Only Printer']);
 
         $response = $this->delete("/printers/{$printer->id}");
 
@@ -275,8 +475,8 @@ class PrinterControllerTest extends TestCase
 
     public function test_set_default_printer(): void
     {
-        $first = Printer::create(['name' => 'First', 'ip_address' => '192.168.1.50', 'is_default' => true]);
-        $second = Printer::create(['name' => 'Second', 'ip_address' => '192.168.1.51', 'is_default' => false]);
+        $first = $this->createPrinter(['name' => 'First']);
+        $second = $this->createPrinter(['name' => 'Second', 'is_default' => false]);
 
         $response = $this->patch("/printers/{$second->id}/default");
 
@@ -287,35 +487,23 @@ class PrinterControllerTest extends TestCase
 
     public function test_test_print_creates_job_and_prints(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')->once();
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['ok' => true])]);
 
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
 
         $response = $this->post("/printers/{$printer->id}/test-print");
 
         $response->assertRedirect('/printers');
         $response->assertSessionHas('success');
-        // Test recipe and its print job are cleaned up via cascade delete,
-        // so we verify the mock was called (above) and the response was successful.
+        Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://printer.example.com/print'
+            && str_contains($request->body(), 'Test Print'));
     }
 
     public function test_test_print_cleans_up_recipe_on_success(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')->once();
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['ok' => true])]);
 
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
 
         $this->post("/printers/{$printer->id}/test-print");
 
@@ -326,23 +514,57 @@ class PrinterControllerTest extends TestCase
 
     public function test_test_print_records_failure(): void
     {
-        $this->mock(ReceiptFormatterService::class, function ($mock) {
-            $mock->shouldReceive('printToNetwork')
-                ->once()
-                ->andThrow(new \Exception('Connection refused'));
-        });
+        Http::fake(['printer.example.com/*' => Http::response(['error' => 'printer unreachable'], 502)]);
 
-        $printer = Printer::create([
-            'name' => 'Kitchen Printer',
-            'ip_address' => '192.168.1.50',
-            'is_default' => true,
-        ]);
+        $printer = $this->createPrinter();
 
         $response = $this->post("/printers/{$printer->id}/test-print");
 
         $response->assertRedirect('/printers');
-        $response->assertSessionHas('error');
-        // Test recipe and its print job are cleaned up via cascade delete,
-        // so we verify the mock threw (above) and the error response was returned.
+        $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'Printer is offline'));
+    }
+
+    public function test_test_print_hides_unexpected_error_details(): void
+    {
+        Http::fake();
+        $this->mock(ReceiptFormatterService::class, function ($mock) {
+            $mock->shouldReceive('render')->andThrow(new RuntimeException('/secret/path/font.otf missing'));
+        });
+        $printer = $this->createPrinter();
+
+        $response = $this->post("/printers/{$printer->id}/test-print");
+
+        $response->assertSessionHas('error', 'Print failed. Check the server logs.');
+        Http::assertNothingSent();
+    }
+
+    public function test_status_endpoint_returns_shim_status(): void
+    {
+        $printer = $this->createPrinter();
+        Http::fake(['printer.example.com/status' => Http::response([
+            'ok' => true,
+            'printer_reachable' => true,
+            'version' => '0.1.0',
+        ])]);
+
+        $this->getJson("/printers/{$printer->id}/status")
+            ->assertOk()
+            ->assertExactJson([
+                'online' => true,
+                'printer_reachable' => true,
+                'message' => null,
+            ]);
+    }
+
+    public function test_status_endpoint_reports_offline(): void
+    {
+        $printer = $this->createPrinter();
+        Http::fake(['printer.example.com/status' => fn () => throw new ConnectionException('refused')]);
+
+        $this->getJson("/printers/{$printer->id}/status")
+            ->assertOk()
+            ->assertJsonPath('online', false)
+            ->assertJsonPath('printer_reachable', false)
+            ->assertJsonStructure(['online', 'printer_reachable', 'message']);
     }
 }
