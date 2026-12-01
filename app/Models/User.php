@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Passkeys\Contracts\PasskeyUser;
@@ -45,5 +46,13 @@ class User extends Authenticatable implements PasskeyUser
             'password' => 'hashed',
             'is_admin' => 'boolean',
         ];
+    }
+
+    /**
+     * @return HasMany<Invite, $this>
+     */
+    public function invites(): HasMany
+    {
+        return $this->hasMany(Invite::class);
     }
 }

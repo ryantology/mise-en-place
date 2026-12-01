@@ -23,7 +23,7 @@ class RecipeControllerTest extends TestCase
     {
         parent::setUp();
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->withPasskey()->create());
     }
 
     public function test_index_page_loads(): void

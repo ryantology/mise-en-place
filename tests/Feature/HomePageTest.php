@@ -16,7 +16,7 @@ class HomePageTest extends TestCase
     {
         parent::setUp();
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->withPasskey()->create());
     }
 
     public function test_home_page_loads_with_recipe_and_printer_data(): void

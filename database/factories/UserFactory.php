@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
@@ -34,6 +35,20 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'is_admin' => true,
         ]);
+    }
+
+    /**
+     * Give the user a registered passkey so they can use the app.
+     */
+    public function withPasskey(): static
+    {
+        return $this->afterCreating(function (User $user) {
+            $user->passkeys()->create([
+                'name' => 'Laptop',
+                'credential_id' => Str::random(32),
+                'credential' => ['fake' => true],
+            ]);
+        });
     }
 
     /**
