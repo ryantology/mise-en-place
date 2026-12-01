@@ -20,6 +20,10 @@ Route::get('invites/{token}', [InviteController::class, 'accept'])
     ->middleware('throttle:invites')
     ->name('invites.accept');
 
+Route::post('invites/{token}', [InviteController::class, 'switchAccount'])
+    ->middleware('throttle:invites')
+    ->name('invites.switch');
+
 Route::middleware('auth')->group(function () {
     Route::post('logout', [SessionController::class, 'destroy'])->name('logout');
 

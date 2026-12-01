@@ -114,15 +114,62 @@ class InviteTest extends TestCase
         $this->assertSame(hash('sha256', $token), Invite::sole()->token_hash);
     }
 
-    public function test_invite_replaces_another_signed_in_user(): void
+    public function test_invite_asks_before_replacing_another_signed_in_user(): void
+    {
+        $other = User::factory()->withPasskey()->create(['name' => 'Signed In Cook', 'email' => 'signed-in@example.com']);
+        $invitee = User::factory()->create(['name' => 'New Cook', 'email' => 'new-cook@example.com']);
+        $url = $this->issueInvite($invitee);
+
+        $this->actingAs($other)->get($url)
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Auth/ConfirmInviteSwitch')
+                ->where('currentUserEmail', 'signed-in@example.com')
+                ->where('inviteeEmail', 'new-cook@example.com'));
+
+        $this->assertAuthenticatedAs($other);
+        $this->assertFalse(session()->has('passkey_invite_id'));
+    }
+
+    public function test_confirming_the_switch_signs_in_the_invitee(): void
     {
         $other = User::factory()->withPasskey()->create();
         $invitee = User::factory()->create();
         $url = $this->issueInvite($invitee);
 
-        $this->actingAs($other)->get($url)->assertRedirect('/setup-passkey');
+        $this->actingAs($other)->get($url)->assertOk();
+        $this->post($url)->assertRedirect('/setup-passkey');
 
         $this->assertAuthenticatedAs($invitee);
+        $this->assertSame(Invite::sole()->id, session('passkey_invite_id'));
+
+        // Passkey setup now runs as the invitee, so a new passkey cannot attach
+        // to the account that was signed in before.
+        $this->get('/setup-passkey')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('auth.user.email', $invitee->email));
+    }
+
+    public function test_confirming_the_switch_with_an_invalid_invite_keeps_the_current_user(): void
+    {
+        $other = User::factory()->withPasskey()->create();
+
+        $this->actingAs($other)
+            ->post('/invites/'.Str::random(64))
+            ->assertRedirect('/login')
+            ->assertSessionHas('error');
+
+        $this->assertAuthenticatedAs($other);
+    }
+
+    public function test_invite_for_the_already_signed_in_user_proceeds_without_asking(): void
+    {
+        $invitee = User::factory()->withPasskey()->create();
+        $url = $this->issueInvite($invitee);
+
+        $this->actingAs($invitee)->get($url)->assertRedirect('/setup-passkey');
+
+        $this->assertAuthenticatedAs($invitee);
+        $this->assertSame(Invite::sole()->id, session('passkey_invite_id'));
     }
 
     public function test_invitee_cannot_reach_app_before_registering_a_passkey(): void
