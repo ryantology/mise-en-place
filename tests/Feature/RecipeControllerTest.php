@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\ReceiptFormatterService;
+use App\Services\RecipeParserService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -90,6 +92,25 @@ class RecipeControllerTest extends TestCase
 
         $response->assertRedirect();
         $response->assertSessionHas('error', 'No raw text available to re-parse.');
+    }
+
+    public function test_reparse_shows_refusal_message_and_keeps_recipe_unchanged(): void
+    {
+        $recipe = Recipe::create([
+            'title' => 'Original Title',
+            'source_url' => 'https://example.com',
+            'raw_text' => 'Some recipe text',
+        ]);
+
+        $this->mock(RecipeParserService::class, function ($mock) {
+            $mock->shouldReceive('parse')->once()->andThrow(new RecipeRefusedException);
+        });
+
+        $response = $this->post("/recipes/{$recipe->id}/reparse");
+
+        $response->assertRedirect();
+        $response->assertSessionHas('error', fn (string $error) => str_contains($error, 'declined'));
+        $this->assertEquals('Original Title', $recipe->fresh()->title);
     }
 
     public function test_print_sends_to_default_printer(): void

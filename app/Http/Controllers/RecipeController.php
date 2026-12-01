@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\PrintJobSection;
 use App\Enums\PrintJobStatus;
+use App\Exceptions\RecipeRefusedException;
 use App\Models\Printer;
 use App\Models\Recipe;
 use App\Services\ReceiptFormatterService;
@@ -16,6 +17,8 @@ use Inertia\Response;
 
 class RecipeController extends Controller
 {
+    private const REFUSAL_MESSAGE = 'Claude declined to process this recipe, so retrying will not help. Try a different recipe source.';
+
     public function index(): Response
     {
         return Inertia::render('Recipes/Index', [
@@ -54,6 +57,10 @@ class RecipeController extends Controller
 
         try {
             $parsed = $parser->parse($scraped['raw_text']);
+        } catch (RecipeRefusedException $e) {
+            Log::warning('Recipe parsing refused', ['url' => $validated['url']]);
+
+            return back()->with('error', self::REFUSAL_MESSAGE);
         } catch (\Exception $e) {
             Log::error('Recipe parsing failed', ['url' => $validated['url'], 'error' => $e->getMessage()]);
 
@@ -116,6 +123,10 @@ class RecipeController extends Controller
 
         try {
             $parsed = $parser->parse($recipe->raw_text);
+        } catch (RecipeRefusedException $e) {
+            Log::warning('Recipe re-parse refused', ['recipe_id' => $recipe->id]);
+
+            return back()->with('error', self::REFUSAL_MESSAGE);
         } catch (\Exception $e) {
             Log::error('Recipe re-parse failed', ['recipe_id' => $recipe->id, 'error' => $e->getMessage()]);
 
