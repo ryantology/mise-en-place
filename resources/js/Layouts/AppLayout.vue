@@ -45,6 +45,12 @@ function signOut() {
                 >
                     Users
                 </Link>
+                <Link
+                    href="/account"
+                    class="text-[11px] font-medium uppercase tracking-[1.5px] text-muted-foreground hover:text-foreground transition-colors"
+                >
+                    Account
+                </Link>
                 <button
                     type="button"
                     class="text-[11px] font-medium uppercase tracking-[1.5px] text-muted-foreground hover:text-foreground transition-colors"

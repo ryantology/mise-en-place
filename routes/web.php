@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\InviteController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\PrinterController;
@@ -56,6 +57,8 @@ Route::middleware(['auth', 'passkey.setup'])->group(function () {
     Route::delete('printers/{printer}', [PrinterController::class, 'destroy'])->name('printers.destroy');
     Route::patch('printers/{printer}/default', [PrinterController::class, 'setDefault'])->name('printers.setDefault');
     Route::post('printers/{printer}/test-print', [PrinterController::class, 'testPrint'])->name('printers.testPrint');
+
+    Route::get('account', [AccountController::class, 'index'])->name('account.index');
 
     Route::middleware('can:admin')->group(function () {
         Route::get('users', [UserController::class, 'index'])->name('users.index');

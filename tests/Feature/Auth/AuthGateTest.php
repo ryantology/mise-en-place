@@ -33,6 +33,7 @@ class AuthGateTest extends TestCase
             'users invite' => ['POST', '/users/1/invite'],
             'users destroy' => ['DELETE', '/users/1'],
             'passkey setup' => ['GET', '/setup-passkey'],
+            'account' => ['GET', '/account'],
         ];
     }
 
