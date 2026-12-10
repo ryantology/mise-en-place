@@ -3,15 +3,19 @@
 namespace Tests\Feature;
 
 use App\Models\Recipe;
+use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-class ImportRecipesFromSqliteTest extends TestCase
+class RecipeArchiveTest extends TestCase
 {
     use RefreshDatabase;
 
     private string $sourcePath;
+
+    private string $exportPath;
 
     protected function setUp(): void
     {
@@ -19,6 +23,7 @@ class ImportRecipesFromSqliteTest extends TestCase
 
         $this->sourcePath = tempnam(sys_get_temp_dir(), 'recipes-source-').'.sqlite';
         touch($this->sourcePath);
+        $this->exportPath = tempnam(sys_get_temp_dir(), 'recipes-export-').'.json';
 
         config(['database.connections.recipe_source_fixture' => [
             'driver' => 'sqlite',
@@ -49,6 +54,7 @@ class ImportRecipesFromSqliteTest extends TestCase
     {
         DB::purge('recipe_source_fixture');
         @unlink($this->sourcePath);
+        @unlink($this->exportPath);
 
         parent::tearDown();
     }
@@ -75,21 +81,31 @@ class ImportRecipesFromSqliteTest extends TestCase
         ], $overrides));
     }
 
-    public function test_imports_recipes_with_all_parsed_fields(): void
+    /**
+     * Export the old SQLite fixture to JSON, the way a move to a new host starts.
+     */
+    private function exportSource(): void
     {
-        $this->insertSourceRecipe();
+        $this->artisan('recipes:export', ['path' => $this->exportPath, '--from' => $this->sourcePath])
+            ->assertSuccessful();
+    }
 
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath])
+    public function test_export_then_import_keeps_all_parsed_fields_but_not_page_html(): void
+    {
+        $this->insertSourceRecipe(['title' => '麻婆豆腐 Mapo Tofu']);
+        $this->exportSource();
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
             ->expectsOutputToContain('Imported 1')
             ->assertSuccessful();
 
         $recipe = Recipe::firstWhere('source_url', 'https://example.com/tomato-soup');
 
-        $this->assertSame('Tomato Soup', $recipe->title);
+        $this->assertSame('麻婆豆腐 Mapo Tofu', $recipe->title);
         $this->assertSame('4', $recipe->servings);
         $this->assertSame('10 minutes', $recipe->prep_time);
         $this->assertSame('30 minutes', $recipe->cook_time);
-        $this->assertSame('<html>soup</html>', $recipe->original_html);
+        $this->assertNull($recipe->original_html);
         $this->assertSame('soup text', $recipe->raw_text);
         $this->assertSame(['servings' => '4'], $recipe->parsed_data);
         $this->assertSame('Tomatoes', $recipe->shopping_list[0]['items'][0]);
@@ -103,8 +119,9 @@ class ImportRecipesFromSqliteTest extends TestCase
     {
         $this->insertSourceRecipe();
         $this->insertSourceRecipe(['title' => 'Bread', 'source_url' => 'https://example.com/bread']);
+        $this->exportSource();
 
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath, '--dry-run' => true])
+        $this->artisan('recipes:import', ['path' => $this->exportPath, '--dry-run' => true])
             ->expectsOutputToContain('Would import 2')
             ->assertSuccessful();
 
@@ -118,14 +135,15 @@ class ImportRecipesFromSqliteTest extends TestCase
         $this->insertSourceRecipe(['title' => 'Notes', 'source_url' => null]);
         $this->insertSourceRecipe(['title' => 'Notes', 'source_url' => null]);
         $this->insertSourceRecipe(['title' => 'Other Notes', 'source_url' => null]);
+        $this->exportSource();
 
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath, '--dry-run' => true])
+        $this->artisan('recipes:import', ['path' => $this->exportPath, '--dry-run' => true])
             ->expectsOutputToContain('Would import 3 recipes, skipped 2')
             ->assertSuccessful();
 
         $this->assertSame(0, Recipe::count());
 
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath])
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
             ->expectsOutputToContain('Imported 3 recipes, skipped 2')
             ->assertSuccessful();
     }
@@ -133,9 +151,10 @@ class ImportRecipesFromSqliteTest extends TestCase
     public function test_running_twice_does_not_duplicate(): void
     {
         $this->insertSourceRecipe();
+        $this->exportSource();
 
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath])->assertSuccessful();
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath])
+        $this->artisan('recipes:import', ['path' => $this->exportPath])->assertSuccessful();
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
             ->expectsOutputToContain('Imported 0 recipes, skipped 1')
             ->assertSuccessful();
 
@@ -146,18 +165,100 @@ class ImportRecipesFromSqliteTest extends TestCase
     {
         $this->insertSourceRecipe(['title' => 'Test Print', 'source_url' => 'mise-en-place://test-print']);
         $this->insertSourceRecipe();
+        $this->exportSource();
 
-        $this->artisan('recipes:import-sqlite', ['path' => $this->sourcePath])->assertSuccessful();
+        $this->artisan('recipes:import', ['path' => $this->exportPath])->assertSuccessful();
 
         $this->assertSame(['Tomato Soup'], Recipe::pluck('title')->all());
     }
 
-    public function test_missing_file_fails_with_clear_message(): void
+    public function test_missing_sqlite_file_fails_with_clear_message(): void
     {
-        $this->artisan('recipes:import-sqlite', ['path' => '/nonexistent/recipes.sqlite'])
+        $this->artisan('recipes:export', ['path' => $this->exportPath, '--from' => '/nonexistent/recipes.sqlite'])
             ->expectsOutputToContain('SQLite file not found')
+            ->assertFailed();
+    }
+
+    public function test_import_rejects_a_file_that_is_not_an_export(): void
+    {
+        file_put_contents($this->exportPath, json_encode(['recipes' => [['title' => 'Soup']]]));
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
+            ->expectsOutputToContain('not a Mise En Place recipe export')
             ->assertFailed();
 
         $this->assertSame(0, Recipe::count());
+    }
+
+    public function test_import_rejects_an_export_with_a_recipe_missing_its_title_and_writes_nothing(): void
+    {
+        $this->insertSourceRecipe();
+        $this->exportSource();
+        $archive = json_decode(file_get_contents($this->exportPath), true);
+        $archive['recipes'][] = ['title' => ' ', 'source_url' => 'https://example.com/blank'];
+        file_put_contents($this->exportPath, json_encode($archive));
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
+            ->expectsOutputToContain('Recipe 2 in the export has no title')
+            ->assertFailed();
+
+        $this->assertSame(0, Recipe::count());
+    }
+
+    public function test_admin_can_download_an_export_that_imports_elsewhere(): void
+    {
+        Recipe::create(['title' => 'Bread', 'source_url' => 'https://example.com/bread']);
+
+        $response = $this->actingAs(User::factory()->admin()->withPasskey()->create())->get('/recipes/export');
+
+        $response->assertOk();
+        $response->assertDownload();
+        file_put_contents($this->exportPath, $response->streamedContent());
+
+        Recipe::query()->delete();
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
+            ->expectsOutputToContain('Imported 1 recipes')
+            ->assertSuccessful();
+        $this->assertSame(['Bread'], Recipe::pluck('title')->all());
+    }
+
+    public function test_admin_can_upload_an_export_to_import_recipes(): void
+    {
+        $this->insertSourceRecipe();
+        $this->insertSourceRecipe(['title' => 'Bread', 'source_url' => 'https://example.com/bread']);
+        $this->exportSource();
+        Recipe::create(['title' => 'Bread', 'source_url' => 'https://example.com/bread']);
+
+        $this->actingAs(User::factory()->admin()->withPasskey()->create())
+            ->post('/recipes/import', ['file' => new UploadedFile($this->exportPath, 'recipes.json', 'application/json', null, true)])
+            ->assertRedirect('/recipes')
+            ->assertSessionHas('success', 'Imported 1 recipes. Skipped 1 already here.');
+
+        $this->assertSame(2, Recipe::count());
+    }
+
+    public function test_uploading_a_file_that_is_not_an_export_shows_an_error(): void
+    {
+        file_put_contents($this->exportPath, 'not json');
+
+        $this->actingAs(User::factory()->admin()->withPasskey()->create())
+            ->from('/recipes')
+            ->post('/recipes/import', ['file' => new UploadedFile($this->exportPath, 'recipes.json', 'application/json', null, true)])
+            ->assertRedirect('/recipes')
+            ->assertSessionHas('error', 'This is not a Mise En Place recipe export.');
+
+        $this->assertSame(0, Recipe::count());
+    }
+
+    public function test_non_admins_cannot_export_or_import(): void
+    {
+        $member = User::factory()->withPasskey()->create();
+        file_put_contents($this->exportPath, '{}');
+
+        $this->actingAs($member)->get('/recipes/export')->assertForbidden();
+        $this->actingAs($member)
+            ->post('/recipes/import', ['file' => new UploadedFile($this->exportPath, 'recipes.json', 'application/json', null, true)])
+            ->assertForbidden();
     }
 }

@@ -36,7 +36,8 @@ php artisan migrate:fresh   # Reset and re-run all migrations (local only; never
 
 # App-specific
 php artisan user:invite {email} {name} [--admin] [--revoke-existing]   # Email a single-use passkey invite (also prints the link)
-php artisan recipes:import-sqlite {path} [--dry-run]                   # One-time copy of recipes from an old SQLite file
+php artisan recipes:export {path} [--from=old.sqlite]                  # Write recipes to a JSON export (from the app DB or an old SQLite file)
+php artisan recipes:import {path} [--dry-run]                          # Import a JSON export, skipping recipes already present
 
 # Testing
 php artisan test                              # Run all tests
@@ -77,10 +78,11 @@ The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recip
   - `ReceiptFormatterService` - Recipe data to ESC/POS bytes (`render()`, using a `DummyPrintConnector`); CJK text uses the bundled font in `resources/fonts` (config `services.receipt.cjk_font`)
   - `PrintShimClient` - Posts rendered bytes to `{endpoint_url}/print` (Bearer token plus Cloudflare Access headers, 15 second timeout), reads `/status`, and maps failures to clear messages
   - `InviteService` - Creates users and invites, voids older invites, sends `InviteMail`
+  - `RecipeArchive` - JSON export/import of recipes (format `mise-en-place-recipes` v1, no `original_html`), deduplicated by source URL or title. Used by the commands and the admin Export/Import buttons on the Recipes page
 - **Models** (`app/Models/`): Eloquent models with JSON cast fields (`Recipe`, `PrintJob`, `Printer`, `User`, `Invite`)
 - **Controllers** (`app/Http/Controllers/`): Thin controllers that delegate to services
 - **Middleware**: `EnsurePasskeySetUp`, `EnsurePasskeyRegistrationAllowed`
-- **Commands** (`app/Console/Commands/`): `user:invite`, `recipes:import-sqlite`
+- **Commands** (`app/Console/Commands/`): `user:invite`, `recipes:export`, `recipes:import`
 
 ### Frontend Structure
 - **Pages** (`resources/js/Pages/`): Inertia page components

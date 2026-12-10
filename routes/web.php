@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Auth\InviteController;
 use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\PrinterController;
+use App\Http\Controllers\RecipeArchiveController;
 use App\Http\Controllers\RecipeController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\EnsurePasskeyRegistrationAllowed;
@@ -43,6 +44,11 @@ Route::middleware(['auth', 'passkey.setup'])->group(function () {
             'recipeCount' => Recipe::count(),
             'printerCount' => Printer::count(),
         ]);
+    });
+
+    Route::middleware('can:admin')->group(function () {
+        Route::get('recipes/export', [RecipeArchiveController::class, 'export'])->name('recipes.export');
+        Route::post('recipes/import', [RecipeArchiveController::class, 'import'])->name('recipes.import');
     });
 
     Route::resource('recipes', RecipeController::class)->only([
