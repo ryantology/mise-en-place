@@ -1,5 +1,5 @@
 <script setup>
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,29 @@ const props = defineProps({
 
 const page = usePage();
 const flashSuccess = computed(() => page.props.flash?.success);
+const flashError = computed(() => page.props.flash?.error);
+const isAdmin = computed(() => page.props.auth?.user?.is_admin);
+
+const importInput = ref(null);
+const importForm = useForm({ file: null });
+
+function chooseImportFile() {
+    importInput.value?.click();
+}
+
+function importRecipes(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+
+    if (!file) return;
+
+    importForm.file = file;
+    importForm.post('/recipes/import', {
+        forceFormData: true,
+        preserveScroll: true,
+        onFinish: () => importForm.reset(),
+    });
+}
 
 const search = ref('');
 
@@ -37,11 +60,32 @@ const filteredRecipes = computed(() => {
                 <p class="text-sm text-green-800">{{ flashSuccess }}</p>
             </div>
 
+            <div v-if="flashError || importForm.errors.file" class="mb-4 rounded-md border border-red-200 bg-red-50 p-3">
+                <p class="text-sm text-red-800">{{ importForm.errors.file || flashError }}</p>
+            </div>
+
             <div class="flex items-center justify-between mb-6">
                 <h1 class="font-display text-2xl">Recipes</h1>
-                <Button as-child>
-                    <Link href="/recipes/create">Add Recipe</Link>
-                </Button>
+                <div class="flex items-center gap-2">
+                    <template v-if="isAdmin">
+                        <Button variant="outline" as-child>
+                            <a href="/recipes/export" download>Export</a>
+                        </Button>
+                        <Button variant="outline" :disabled="importForm.processing" @click="chooseImportFile">
+                            {{ importForm.processing ? 'Importing...' : 'Import' }}
+                        </Button>
+                        <input
+                            ref="importInput"
+                            type="file"
+                            accept="application/json,.json"
+                            class="hidden"
+                            @change="importRecipes"
+                        />
+                    </template>
+                    <Button as-child>
+                        <Link href="/recipes/create">Add Recipe</Link>
+                    </Button>
+                </div>
             </div>
 
             <!-- Search -->
