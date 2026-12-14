@@ -32,5 +32,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('passkeys', fn (Request $request): Limit => Limit::perMinute(20)->by('passkeys|'.$request->ip()));
 
         RateLimiter::for('invites', fn (Request $request): Limit => Limit::perMinute(10)->by('invites|'.$request->ip()));
+
+        RateLimiter::for('relay-setup', fn (Request $request): Limit => Limit::perMinute(10)->by('relay-setup|'.$request->ip()));
     }
 }

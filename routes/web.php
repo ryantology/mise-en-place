@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\SessionController;
 use App\Http\Controllers\PrinterController;
 use App\Http\Controllers\RecipeArchiveController;
 use App\Http\Controllers\RecipeController;
+use App\Http\Controllers\RelaySetupController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\EnsurePasskeyRegistrationAllowed;
 use App\Models\Printer;
@@ -24,6 +25,10 @@ Route::get('invites/{token}', [InviteController::class, 'accept'])
 Route::post('invites/{token}', [InviteController::class, 'switchAccount'])
     ->middleware('throttle:invites')
     ->name('invites.switch');
+
+Route::post('relay-setup/{code}', RelaySetupController::class)
+    ->middleware('throttle:relay-setup')
+    ->name('relay-setup.redeem');
 
 Route::middleware('auth')->group(function () {
     Route::post('logout', [SessionController::class, 'destroy'])->name('logout');
