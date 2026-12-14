@@ -68,7 +68,7 @@ class RelaySetupService
     /**
      * Redeem a setup code and return the printer's relay token.
      *
-     * Returns null when the code is unknown, used, expired, or its printer is gone.
+     * Returns null when the code is unknown, used, expired, its printer is gone, or the printer has no token.
      */
     public function redeem(string $code): ?string
     {

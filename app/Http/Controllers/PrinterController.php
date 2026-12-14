@@ -15,6 +15,7 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -161,15 +162,6 @@ class PrinterController extends Controller
         }
 
         // Blank secrets mean "keep the stored value"; stored values are never sent to the browser.
-        if ($tokenEntered) {
-            $attributes['shim_token'] = $validated['shim_token'];
-            $attributes['shim_token_generated'] = false;
-            $relaySetup->voidUnusedLinks($printer);
-        } elseif ($rotateGeneratedToken) {
-            $attributes['shim_token'] = $relaySetup->generateToken();
-            $attributes['shim_token_generated'] = true;
-        }
-
         if (blank($attributes['cf_access_client_id'])) {
             $attributes['cf_access_client_secret'] = null;
         } elseif (filled($validated['cf_access_client_secret'] ?? null)) {
@@ -180,13 +172,41 @@ class PrinterController extends Controller
             ]);
         }
 
-        $printer->update($attributes);
+        $tokenWillChange = $tokenEntered || $rotateGeneratedToken;
+
+        if ($tokenEntered) {
+            $attributes['shim_token'] = $validated['shim_token'];
+            $attributes['shim_token_generated'] = false;
+        } elseif ($rotateGeneratedToken) {
+            $attributes['shim_token'] = $relaySetup->generateToken();
+            $attributes['shim_token_generated'] = true;
+        }
+
+        if ($tokenWillChange) {
+            // No relay holds the new token yet.
+            $attributes['relay_set_up_at'] = null;
+        }
+
+        $setupLink = DB::transaction(function () use ($printer, $attributes, $tokenWillChange, $rotateGeneratedToken, $relaySetup): ?array {
+            // Lock the printer before its links, the same order RelaySetupService uses.
+            // SQLite ignores row locks; Postgres in production honors them.
+            Printer::query()->whereKey($printer->getKey())->lockForUpdate()->first();
+
+            // Void old commands before the new token is stored, so none can redeem it.
+            if ($tokenWillChange) {
+                $relaySetup->voidUnusedLinks($printer);
+            }
+
+            $printer->update($attributes);
+
+            return $rotateGeneratedToken ? $this->issueSetupLink($relaySetup, $printer) : null;
+        });
 
         $redirect = redirect()->route('printers.index')
             ->with('success', 'Printer updated.');
 
-        if ($rotateGeneratedToken) {
-            $redirect->with('relay_setup', $this->issueSetupLink($relaySetup, $printer));
+        if ($setupLink !== null) {
+            $redirect->with('relay_setup', $setupLink);
         }
 
         return $redirect;
@@ -205,7 +225,7 @@ class PrinterController extends Controller
         $messages = [];
 
         if (! $tokenWillBeGenerated && blank($validated['shim_token'] ?? null)) {
-            $messages['shim_token'] = 'Enter the shim token again when changing the endpoint URL.';
+            $messages['shim_token'] = 'Enter the relay token again when changing the endpoint URL.';
         }
 
         if (filled($accessClientId) && blank($validated['cf_access_client_secret'] ?? null)) {

@@ -18,7 +18,8 @@ class RelaySetupLink extends Model
     public const int LIFETIME_MINUTES = 15;
 
     /**
-     * The attributes that are mass assignable.
+     * The attributes that are mass assignable. Note that used_at also marks links
+     * voided when a newer command or token change replaced them.
      *
      * @var list<string>
      */

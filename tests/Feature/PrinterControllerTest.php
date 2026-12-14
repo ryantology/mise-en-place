@@ -193,6 +193,84 @@ class PrinterControllerTest extends TestCase
         $this->postJson("/relay-setup/{$code}")->assertNotFound();
     }
 
+    public function test_member_changing_endpoint_of_generated_printer_without_token_is_rejected(): void
+    {
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+        ])->assertSessionHasErrors('shim_token');
+
+        $printer->refresh();
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertSame('https://printer.example.com', $printer->endpoint_url);
+        $this->assertNull(session('relay_setup'));
+    }
+
+    public function test_rotation_without_reentered_access_secret_saves_nothing(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter([
+            'shim_token_generated' => true,
+            'cf_access_client_id' => 'client-id',
+            'cf_access_client_secret' => 'client-secret',
+        ]);
+
+        $this->post("/printers/{$printer->id}/setup-link");
+        $code = $this->codeFromCommand(session('relay_setup')['command']);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+            'cf_access_client_id' => 'client-id',
+        ])->assertSessionHasErrors('cf_access_client_secret');
+
+        $this->assertSame('shim-token-value', $printer->fresh()->shim_token);
+        $this->assertSame('https://printer.example.com', $printer->fresh()->endpoint_url);
+        $this->postJson("/relay-setup/{$code}")->assertOk();
+    }
+
+    public function test_changing_the_token_clears_relay_set_up_at(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter(['shim_token_generated' => true, 'relay_set_up_at' => now()]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+        ])->assertRedirect('/printers');
+        $this->assertNull($printer->fresh()->relay_set_up_at);
+
+        $printer->update(['relay_set_up_at' => now()]);
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+            'shim_token' => 'typed-by-hand',
+        ])->assertRedirect('/printers');
+        $this->assertNull($printer->fresh()->relay_set_up_at);
+    }
+
+    public function test_rotation_voids_old_install_commands(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->post("/printers/{$printer->id}/setup-link");
+        $oldCode = $this->codeFromCommand(session('relay_setup')['command']);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+        ])->assertRedirect('/printers');
+        $newCode = $this->codeFromCommand(session('relay_setup')['command']);
+
+        $this->postJson("/relay-setup/{$oldCode}")->assertNotFound();
+        $this->postJson("/relay-setup/{$newCode}")
+            ->assertOk()
+            ->assertJson(['token' => $printer->fresh()->shim_token]);
+    }
+
     public function test_editing_generated_printer_without_endpoint_change_keeps_token(): void
     {
         $printer = $this->createPrinter(['shim_token_generated' => true]);

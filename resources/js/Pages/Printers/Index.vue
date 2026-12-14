@@ -581,7 +581,7 @@ function statusColor(status) {
                                 {{ editForm.errors.endpoint_url }}
                             </p>
                             <p v-else class="text-sm text-muted-foreground">
-                                <template v-if="editingPrinter?.shim_token_generated">
+                                <template v-if="editingPrinter?.shim_token_generated && isAdmin">
                                     Changing the URL creates a new token and a new install command. Enter the access client secret again below.
                                 </template>
                                 <template v-else>
@@ -603,7 +603,7 @@ function statusColor(status) {
                             <p v-if="editForm.errors.shim_token" class="text-sm text-red-600">
                                 {{ editForm.errors.shim_token }}
                             </p>
-                            <p v-else-if="editingPrinter?.shim_token_generated" class="text-sm text-muted-foreground">
+                            <p v-else-if="editingPrinter?.shim_token_generated && isAdmin" class="text-sm text-muted-foreground">
                                 Leave blank to keep the current token. If you change the endpoint, the app creates a new token and a new install command.
                             </p>
                         </div>
