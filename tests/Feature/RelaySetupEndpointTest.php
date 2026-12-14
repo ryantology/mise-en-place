@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Printer;
 use App\Services\RelaySetupService;
+use Illuminate\Contracts\Encryption\Encrypter;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
@@ -89,5 +91,19 @@ class RelaySetupEndpointTest extends TestCase
         }
 
         $this->postJson(route('relay-setup.redeem', str_repeat('a', 40)))->assertStatus(429);
+    }
+
+    public function test_setup_endpoint_is_exempt_from_csrf_but_other_posts_are_not(): void
+    {
+        $this->app->bind(PreventRequestForgery::class, fn ($app) => new class($app, $app->make(Encrypter::class)) extends PreventRequestForgery
+        {
+            protected function runningUnitTests()
+            {
+                return false;
+            }
+        });
+
+        $this->post('/relay-setup/'.$this->issueCode())->assertOk();
+        $this->post('/logout')->assertStatus(419);
     }
 }

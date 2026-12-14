@@ -96,15 +96,20 @@ The relay program, [receipt-relay](https://github.com/ryantology/receipt-relay),
 
 1. In the app, open **Printers**, choose **Add Printer**, and pick **Set up a new relay** (admins only). Enter the name and the relay URL you plan to expose (for example `https://receipt-printer.example.com`).
 2. The app shows an install command. Run it on the machine connected to the printer. The command works once and expires after 15 minutes. If it expires, choose **New install command** on the printer.
-3. The installer fetches a token from the app and configures receipt-relay for you, so you do not copy a token by hand. Set `RECEIPT_RELAY_INSTALL_URL` in the app's environment only if you host the installer script yourself.
-4. Continue with the tunnel and Cloudflare Access steps below. The relay itself still listens on `127.0.0.1:8631`.
+3. The installer fetches a token from the app and installs and starts receipt-relay with it, so you do not copy a token by hand. When the installer finds no USB printer, or several, it asks you to set `RELAY_OUTPUT` in `/etc/receipt-relay/env` yourself. Set `RECEIPT_RELAY_INSTALL_URL` in the app's environment only if you host the installer script yourself.
+4. Continue with [Tunnel and Cloudflare Access](#tunnel-and-cloudflare-access) below. The relay itself still listens on `127.0.0.1:8631`.
 
 ### Option B: Manual install
 
 Use this if you prefer to configure the relay yourself. Then add the printer with **I already have a relay token** (step 5).
 
-1. Install receipt-relay and give it a config: listen on `127.0.0.1:8631`, set a long random bearer token, and set the output target, either `tcp://127.0.0.1:9100` for a printer already exposed on 9100, or a USB device path such as `/dev/usb/lp0`. Run it as a systemd service.
-2. Install `cloudflared` and create a named tunnel that routes `receipt-printer.example.com` to `http://127.0.0.1:8631`:
+Install receipt-relay and give it a config: listen on `127.0.0.1:8631`, set a long random bearer token, and set the output target, either `tcp://127.0.0.1:9100` for a printer already exposed on 9100, or a USB device path such as `/dev/usb/lp0`. Run it as a systemd service. Then continue with [Tunnel and Cloudflare Access](#tunnel-and-cloudflare-access).
+
+### Tunnel and Cloudflare Access
+
+Both options need this.
+
+1. Install `cloudflared` and create a named tunnel that routes `receipt-printer.example.com` to `http://127.0.0.1:8631`:
 
 ```yaml
 tunnel: <tunnel-id>
@@ -121,7 +126,7 @@ cloudflared tunnel route dns <tunnel-name> receipt-printer.example.com
 cloudflared service install
 ```
 
-3. In Cloudflare Zero Trust, create an Access application for `receipt-printer.example.com` with a Service Auth policy, and create a service token. Requests without the token's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers are rejected at Cloudflare's edge and never reach the Pi. Keep the token id and secret for the next step.
+2. In Cloudflare Zero Trust, create an Access application for `receipt-printer.example.com` with a Service Auth policy, and create a service token. Requests without the token's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers are rejected at Cloudflare's edge and never reach the Pi. Keep the token id and secret for the next step.
 
 The relay still checks its own bearer token as well, so both the Access service token and the relay token are required.
 
