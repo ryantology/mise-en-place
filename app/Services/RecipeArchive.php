@@ -129,7 +129,8 @@ class RecipeArchive
 
             foreach ($archive['recipes'] as $recipe) {
                 $sourceUrl = isset($recipe['source_url']) ? (string) $recipe['source_url'] : null;
-                $title = (string) $recipe['title'];
+                $title = trim((string) $recipe['title']);
+                $recipe['title'] = $title;
                 $duplicateKey = $sourceUrl === null ? 'title:'.$title : 'url:'.$sourceUrl;
 
                 if ($sourceUrl === self::TEST_PRINT_SOURCE_URL
@@ -176,7 +177,6 @@ class RecipeArchive
             $attributes[$field] = $recipe[$field] ?? null;
         }
 
-        $attributes['title'] = trim((string) $attributes['title']);
         $attributes['created_at'] ??= now();
         $attributes['updated_at'] ??= $attributes['created_at'];
 

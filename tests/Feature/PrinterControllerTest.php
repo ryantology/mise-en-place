@@ -191,6 +191,9 @@ class PrinterControllerTest extends TestCase
         $this->post('/printers', $this->printerPayload(['endpoint_url' => 'not-a-url']))
             ->assertSessionHasErrors('endpoint_url');
 
+        $this->post('/printers', $this->printerPayload(['endpoint_url' => ['https://printer.example.com']]))
+            ->assertSessionHasErrors('endpoint_url');
+
         $this->assertDatabaseCount('printers', 0);
     }
 

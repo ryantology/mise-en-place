@@ -251,6 +251,30 @@ class RecipeArchiveTest extends TestCase
         $this->assertSame(0, Recipe::count());
     }
 
+    public function test_title_with_surrounding_spaces_is_not_duplicated_on_reimport(): void
+    {
+        $this->insertSourceRecipe(['title' => '  Notes  ', 'source_url' => null]);
+        $this->exportSource();
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])->assertSuccessful();
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
+            ->expectsOutputToContain('Imported 0 recipes, skipped 1')
+            ->assertSuccessful();
+
+        $this->assertSame(['Notes'], Recipe::pluck('title')->all());
+    }
+
+    public function test_imports_source_urls_longer_than_255_characters(): void
+    {
+        $longUrl = 'https://example.com/'.str_repeat('a', 300);
+        $this->insertSourceRecipe(['source_url' => $longUrl]);
+        $this->exportSource();
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])->assertSuccessful();
+
+        $this->assertSame($longUrl, Recipe::sole()->source_url);
+    }
+
     public function test_non_admins_cannot_export_or_import(): void
     {
         $member = User::factory()->withPasskey()->create();

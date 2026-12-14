@@ -76,7 +76,7 @@ Open **Printers** in the app and add a printer with the shim's endpoint URL, its
 php artisan recipes:export recipes.json --from=/path/to/old/database.sqlite
 ```
 
-Then, as an admin, choose **Import** on the Recipes page and pick `recipes.json` (or run `php artisan recipes:import recipes.json`). Recipes whose source URL already exists are skipped. Print jobs and printers are not copied. **Export** on the Recipes page downloads all recipes in the same format, which also works as a backup.
+Then, as an admin, choose **Import** on the Recipes page and pick `recipes.json` (or run `php artisan recipes:import recipes.json`). Recipes whose source URL (or, without one, title) already exists are skipped, so two saved recipes that share a URL import as one. Print jobs and printers are not copied. **Export** on the Recipes page downloads all recipes in the same format.
 
 ## Contributing
 
