@@ -164,6 +164,7 @@ class PrinterController extends Controller
         if ($tokenEntered) {
             $attributes['shim_token'] = $validated['shim_token'];
             $attributes['shim_token_generated'] = false;
+            $relaySetup->voidUnusedLinks($printer);
         } elseif ($rotateGeneratedToken) {
             $attributes['shim_token'] = $relaySetup->generateToken();
             $attributes['shim_token_generated'] = true;

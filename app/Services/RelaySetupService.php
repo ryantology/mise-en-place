@@ -36,9 +36,7 @@ class RelaySetupService
             // SQLite ignores row locks; Postgres in production honors them.
             Printer::query()->whereKey($printer->getKey())->lockForUpdate()->first();
 
-            $printer->setupLinks()
-                ->whereNull('used_at')
-                ->update(['used_at' => now()]);
+            $this->voidUnusedLinks($printer);
 
             $printer->setupLinks()->create([
                 'code_hash' => RelaySetupLink::hashCode($code),
@@ -52,6 +50,19 @@ class RelaySetupService
             'command' => 'curl -fsSL '.config('services.receipt_relay.install_url').' | sudo sh -s -- --setup '.$setupUrl,
             'expires_at' => $expiresAt,
         ];
+    }
+
+    /**
+     * Stop every unused setup link for the printer from working.
+     *
+     * Call this whenever the stored token changes outside issue(), so an old
+     * install command cannot hand out a token meant for another host.
+     */
+    public function voidUnusedLinks(Printer $printer): void
+    {
+        $printer->setupLinks()
+            ->whereNull('used_at')
+            ->update(['used_at' => now()]);
     }
 
     /**

@@ -176,6 +176,23 @@ class PrinterControllerTest extends TestCase
         $this->assertNull(session('relay_setup'));
     }
 
+    public function test_entering_a_token_by_hand_voids_earlier_install_commands(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->post("/printers/{$printer->id}/setup-link");
+        $code = $this->codeFromCommand(session('relay_setup')['command']);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+            'shim_token' => 'typed-by-hand',
+        ])->assertRedirect('/printers');
+
+        $this->postJson("/relay-setup/{$code}")->assertNotFound();
+    }
+
     public function test_editing_generated_printer_without_endpoint_change_keeps_token(): void
     {
         $printer = $this->createPrinter(['shim_token_generated' => true]);
