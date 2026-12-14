@@ -120,6 +120,22 @@ protected function casts(): array {
 }
 ```
 
+### Rules Live in PHP, Not SQL
+
+Keep business rules, normalization, and data manipulation in PHP application code. Do not use raw SQL functions (`whereRaw`, `selectRaw`, `DB::raw`), stored procedures, triggers, or SQL-side updates to apply rules unless there is a real advantage, such as a measured performance need. If you choose SQL, say why in a comment.
+
+- Use Eloquent for queries. Plain equality filters, ordering, and locking are fine.
+- When values need normalizing before comparison (trimming, case, URL cleanup), load them and compare in PHP with one shared helper, so stored and incoming values follow the same rule.
+- SQL functions differ between SQLite (local and tests) and Postgres (production). For example, SQLite `trim()` strips only spaces, while PHP `trim()` also strips tabs and newlines.
+
+```php
+// Avoid: rule split between PHP and SQL, and engine-dependent
+Recipe::whereNull('source_url')->whereRaw('trim(title) = ?', [trim($title)])->exists();
+
+// Prefer: one PHP rule for both sides (see RecipeArchive::duplicateKey())
+$keys[$this->duplicateKey($existing->source_url, $existing->title)] = true;
+```
+
 ### Enums (No database-level enums)
 ```php
 // Store as string in DB, cast to enum in model
