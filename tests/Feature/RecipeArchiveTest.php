@@ -278,14 +278,16 @@ class RecipeArchiveTest extends TestCase
     public function test_padded_title_already_in_the_destination_is_not_duplicated(): void
     {
         Recipe::create(['title' => '  Notes  ', 'source_url' => null]);
+        Recipe::create(['title' => "\tList\n", 'source_url' => null]);
         $this->insertSourceRecipe(['title' => '  Notes  ', 'source_url' => null]);
+        $this->insertSourceRecipe(['title' => 'List', 'source_url' => null]);
         $this->exportSource();
 
         $this->artisan('recipes:import', ['path' => $this->exportPath])
-            ->expectsOutputToContain('Imported 0 recipes, skipped 1')
+            ->expectsOutputToContain('Imported 0 recipes, skipped 2')
             ->assertSuccessful();
 
-        $this->assertSame(1, Recipe::count());
+        $this->assertSame(2, Recipe::count());
     }
 
     public function test_export_from_a_database_without_metadata_columns_reads_them_from_parsed_data(): void

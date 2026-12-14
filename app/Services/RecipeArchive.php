@@ -141,23 +141,20 @@ class RecipeArchive
         return DB::transaction(function () use ($archive, $dryRun) {
             $imported = 0;
             $skipped = 0;
-            $acceptedKeys = [];
+            $knownKeys = $this->existingDuplicateKeys();
 
             foreach ($archive['recipes'] as $recipe) {
                 $sourceUrl = isset($recipe['source_url']) ? (string) $recipe['source_url'] : null;
-                $title = trim((string) $recipe['title']);
-                $recipe['title'] = $title;
-                $duplicateKey = $sourceUrl === null ? 'title:'.$title : 'url:'.$sourceUrl;
+                $recipe['title'] = trim((string) $recipe['title']);
+                $duplicateKey = $this->duplicateKey($sourceUrl, $recipe['title']);
 
-                if ($sourceUrl === self::TEST_PRINT_SOURCE_URL
-                    || isset($acceptedKeys[$duplicateKey])
-                    || $this->alreadyExists($sourceUrl, $title)) {
+                if ($sourceUrl === self::TEST_PRINT_SOURCE_URL || isset($knownKeys[$duplicateKey])) {
                     $skipped++;
 
                     continue;
                 }
 
-                $acceptedKeys[$duplicateKey] = true;
+                $knownKeys[$duplicateKey] = true;
                 $imported++;
 
                 if (! $dryRun) {
@@ -169,17 +166,28 @@ class RecipeArchive
         });
     }
 
-    private function alreadyExists(?string $sourceUrl, string $title): bool
+    /**
+     * A recipe's identity for duplicate detection: its source URL, or its
+     * trimmed title when it has none. Normalizing here, in PHP, keeps stored
+     * and incoming titles compared by the same rule on every database.
+     */
+    private function duplicateKey(?string $sourceUrl, string $title): string
     {
-        $query = Recipe::query();
+        return $sourceUrl === null ? 'title:'.trim($title) : 'url:'.$sourceUrl;
+    }
 
-        if ($sourceUrl === null) {
-            $query->whereNull('source_url')->whereRaw('trim(title) = ?', [$title]);
-        } else {
-            $query->where('source_url', $sourceUrl);
+    /**
+     * @return array<string, true>
+     */
+    private function existingDuplicateKeys(): array
+    {
+        $keys = [];
+
+        foreach (Recipe::query()->select('source_url', 'title')->cursor() as $existing) {
+            $keys[$this->duplicateKey($existing->source_url, $existing->title)] = true;
         }
 
-        return $query->exists();
+        return $keys;
     }
 
     /**
