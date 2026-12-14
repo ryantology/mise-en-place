@@ -32,7 +32,7 @@ The three sections follow the culinary concept of *mise en place* ("everything i
 
 - **The app** runs on [Laravel Cloud](https://cloud.laravel.com/) (Postgres, sessions and cache in the database, no queue workers or scheduler, so it can hibernate when idle).
 - **Login** is passkeys only. There is no sign-up: an admin sends invite emails (`php artisan user:invite {email} {name} --admin` for the first admin), and each invite link is single-use and expires after 24 hours.
-- **Printing** goes through a small print shim that runs at home next to the printer (the print shim repository). The app renders ESC/POS bytes and posts them over HTTPS to the shim, which is reached through a Cloudflare Tunnel protected by a Cloudflare Access service token. Nothing at home accepts inbound connections.
+- **Printing** goes through a small relay, [receipt-relay](https://github.com/ryantology/receipt-relay), that runs at home next to the printer. The app renders ESC/POS bytes and posts them over HTTPS to the relay, which is reached through a Cloudflare Tunnel protected by a Cloudflare Access service token. Nothing at home accepts inbound connections.
 
 Step-by-step setup is in [docs/deployment.md](docs/deployment.md).
 
@@ -42,7 +42,7 @@ Step-by-step setup is in [docs/deployment.md](docs/deployment.md).
 - Postgres in production (SQLite for local development)
 - An [Anthropic API key](https://platform.claude.com/) for recipe parsing
 - A mail provider for invite emails
-- An ESC/POS thermal printer plus the print shim at home (optional but pretty much the whole point). Uses [mike42/escpos-php](https://github.com/mike42/escpos-php). Tested on the Epson TM-T88VI.
+- An ESC/POS thermal printer plus receipt-relay at home (optional but pretty much the whole point). Uses [mike42/escpos-php](https://github.com/mike42/escpos-php). Tested on the Epson TM-T88VI.
 
 ## Local development
 
@@ -68,7 +68,7 @@ Open http://localhost:8000 (the same address as `APP_URL`), then the invite link
 
 ## Printers
 
-Open **Printers** in the app and add a printer with the shim's endpoint URL, its bearer token, and (when the shim is behind Cloudflare Access) the service token id and secret. Choose 80mm or 58mm paper. **Test Print** checks the whole path.
+Open **Printers** in the app and add a printer. Admins can choose **Set up a new relay**: the app shows a one-time install command to run on the machine connected to the printer, which sets up receipt-relay and its token for you. If you already run a relay, choose **I already have a relay token** and enter its endpoint URL and bearer token. When the relay is behind Cloudflare Access, also enter the service token id and secret. Choose 80mm or 58mm paper. **Test Print** checks the whole path.
 
 ## Importing recipes from an older install
 

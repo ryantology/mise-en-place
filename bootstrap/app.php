@@ -17,6 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleInertiaRequests::class,
         ]);
 
+        $middleware->preventRequestForgery(except: ['relay-setup/*']);
+
         $middleware->alias([
             'passkey.setup' => EnsurePasskeySetUp::class,
         ]);

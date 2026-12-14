@@ -18,7 +18,7 @@ When making structural changes to the project, check if CLAUDE.md needs a corres
 
 ## Project Overview
 
-Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app runs on Laravel Cloud (Postgres) behind passkey-only login, and prints through a small print shim at home that is reached via a Cloudflare Tunnel.
+Mise En Place is a recipe formatting tool that ingests recipes from URLs, uses Claude AI to reformat them into three structured sections (Shopping List, Mise En Place, Cooking Steps), stores them, and prints each section to a thermal receipt printer via auto-cut. The app runs on Laravel Cloud (Postgres) behind passkey-only login, and prints through receipt-relay (a small program at home) that is reached via a Cloudflare Tunnel.
 
 **Stack:** Laravel 13 + Inertia.js + Vue 3 + Tailwind CSS 4 + shadcn-vue + Postgres in production (SQLite locally and in tests)
 
@@ -58,9 +58,9 @@ bin/remove-worktree feature/some-change   # Remove the worktree and optionally d
 
 ## Architecture
 
-### Cloud App + Home Print Shim
+### Cloud App + Home receipt-relay
 
-The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recipes (Claude API), stores them, renders receipts to ESC/POS bytes, and sends those bytes over HTTPS to a print shim running at home on the Raspberry Pi. The shim (separate repository, written in Go) listens on 127.0.0.1 behind a Cloudflare Tunnel with a Cloudflare Access service token, and writes the bytes to the printer. Nothing polls the app, and there are no queue workers or scheduler, so the app can hibernate. Mail and printing are synchronous.
+The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recipes (Claude API), stores them, renders receipts to ESC/POS bytes, and sends those bytes over HTTPS to receipt-relay running at home on the Raspberry Pi. The relay (separate repository, written in Go) listens on 127.0.0.1 behind a Cloudflare Tunnel with a Cloudflare Access service token, and writes the bytes to the printer. Nothing polls the app, and there are no queue workers or scheduler, so the app can hibernate. Mail and printing are synchronous.
 
 ### Authentication
 
@@ -77,9 +77,10 @@ The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recip
   - `RecipeParserService` — Claude API integration for recipe formatting
   - `ReceiptFormatterService` - Recipe data to ESC/POS bytes (`render()`, using a `DummyPrintConnector`); CJK text uses the bundled font in `resources/fonts` (config `services.receipt.cjk_font`)
   - `PrintShimClient` - Posts rendered bytes to `{endpoint_url}/print` (Bearer token plus Cloudflare Access headers, 15 second timeout), reads `/status`, and maps failures to clear messages
+  - `RelaySetupService` - Issues and redeems relay setup links (`RelaySetupLink`) and builds the install command from `services.receipt_relay.install_url` (env `RECEIPT_RELAY_INSTALL_URL`) and `APP_URL`. The command is shown once via the `relay_setup` flash and never rebuilt client-side
   - `InviteService` - Creates users and invites, voids older invites, sends `InviteMail`
   - `RecipeArchive` - JSON export/import of recipes (format `mise-en-place-recipes` v1, no `original_html`), deduplicated by source URL or title. Used by the commands and the admin Export/Import buttons on the Recipes page
-- **Models** (`app/Models/`): Eloquent models with JSON cast fields (`Recipe`, `PrintJob`, `Printer`, `User`, `Invite`)
+- **Models** (`app/Models/`): Eloquent models with JSON cast fields (`Recipe`, `PrintJob`, `Printer`, `RelaySetupLink`, `User`, `Invite`)
 - **Controllers** (`app/Http/Controllers/`): Thin controllers that delegate to services
 - **Middleware**: `EnsurePasskeySetUp`, `EnsurePasskeyRegistrationAllowed`
 - **Commands** (`app/Console/Commands/`): `user:invite`, `recipes:export`, `recipes:import`
@@ -92,12 +93,13 @@ The Laravel + Inertia/Vue app runs on Laravel Cloud. It scrapes and parses recip
 ### Key Domain Models
 - `Recipe` — The core entity. Stores raw scraped content and parsed JSON for each of the three sections (shopping_list, mise_en_place, cooking_steps)
 - `PrintJob` — Tracks print requests. Links a recipe to a printer via `printer_id` with status tracking (completed/failed)
-- `Printer` - A printer reached through a print shim. Fields: name, `endpoint_url` (shim base URL), `shim_token` (encrypted), `cf_access_client_id`, `cf_access_client_secret` (encrypted), paper_width, condensed, is_default. Secrets are write-only in the UI.
+- `RelaySetupLink` - A single-use, 15 minute setup code (stored only as a SHA-256 hash) for a printer. Redeemed by the public, CSRF-exempt `POST /relay-setup/{code}` (throttle `relay-setup`, 10 per minute per IP), which returns the printer's token as JSON or a uniform 404. Admins create links with `printers.setupLink`.
+- `Printer` - A printer reached through receipt-relay. Fields: name, `endpoint_url` (relay base URL), `shim_token` (encrypted; app-generated when created via a setup link, flagged by `shim_token_generated`), `relay_set_up_at`, `cf_access_client_id`, `cf_access_client_secret` (encrypted), paper_width, condensed, is_default. Secrets are write-only in the UI.
 - `User` / `Invite` - Household members (passkey login, `is_admin`) and their single-use invite links.
 
 ### Recipe Data Flow
 ```
-URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob → ReceiptFormatterService::render() (bytes) → PrintShimClient (HTTPS POST /print) → Cloudflare Tunnel → shim → Printer
+URL → RecipeScraperService (scrape + extract) → RecipeParserService (Claude API) → Recipe model (store) → PrintJob → ReceiptFormatterService::render() (bytes) → PrintShimClient (HTTPS POST /print) → Cloudflare Tunnel → receipt-relay → Printer
 ```
 
 ### Print Job State Machine
@@ -266,14 +268,14 @@ Key environment variables (see `.env.example`):
 - `DB_*` - Postgres in production; `SESSION_DRIVER=database`, `CACHE_STORE=database`, `QUEUE_CONNECTION=sync`
 - `MAIL_*` - A real provider in production. `MAIL_MAILER=log` writes invite links into the log.
 - `PASSKEYS_USER_HANDLE_SECRET` - Optional, defaults to `APP_KEY`
-- Shim endpoint, token, and Cloudflare Access credentials are stored per printer in the database, not in env vars
+- Relay endpoint, token, and Cloudflare Access credentials are stored per printer in the database, not in env vars
 
 ## Print System Notes
 
-- Printer: Epson TM-T88VI, USB only, plugged into an always-on Raspberry Pi. The Pi exposes it on TCP 9100 (or the shim writes to the USB device directly) behind the print shim.
+- Printer: Epson TM-T88VI, USB only, plugged into an always-on Raspberry Pi. The Pi exposes it on TCP 9100 (or the relay writes to the USB device directly) behind receipt-relay.
 - Printer library: `mike42/escpos-php`, rendering into a `DummyPrintConnector`; the app never opens a connection to the printer itself
 - 80mm paper width = ~48 characters at Font A
-- Printer endpoint and credentials are configured in the Printers management page. Printing stays synchronous; an offline shim fails immediately and nothing is queued.
+- Printer endpoint and credentials are configured in the Printers management page. Printing stays synchronous; an offline relay fails immediately and nothing is queued.
 - Three auto-cut receipts per print: Shopping List, Mise En Place, Cooking Steps
 - Deployment runbook: `docs/deployment.md`. Never run `migrate:rollback` against live data.
 

@@ -3,7 +3,7 @@
 Mise En Place runs as two parts:
 
 - The app on Laravel Cloud (recipes, Claude parsing, receipt rendering, passkey login).
-- A small print shim at home, next to the printer, reached through a Cloudflare Tunnel. The app sends finished receipt bytes to the shim over HTTPS.
+- A small relay ([receipt-relay](https://github.com/ryantology/receipt-relay)) at home, next to the printer, reached through a Cloudflare Tunnel. The app sends finished receipt bytes to the relay over HTTPS.
 
 Nothing at home accepts inbound connections, and nothing polls the app, so the app can hibernate when idle.
 
@@ -88,12 +88,28 @@ A recipe is skipped when one with the same source URL already exists, or, for a 
 
 **Export** on the Recipes page downloads the same format, which you can keep as a copy of your recipes (subject to the duplicate rule above). `php artisan recipes:import recipes.json` imports into the database of the install it runs in, and `--dry-run` previews the counts without saving. On Laravel Cloud, use the **Import** button: a file on your machine is not available to commands run there.
 
-## 4. Print shim at home
+## 4. receipt-relay at home
 
-The print shim lives in its own repository (the print shim repository). At a high level, on the Raspberry Pi (or any always-on machine next to the printer):
+The relay program, [receipt-relay](https://github.com/ryantology/receipt-relay), lives in its own repository. There are two ways to install it on the Raspberry Pi (or any always-on machine next to the printer).
 
-1. Install the shim and give it a config: listen on `127.0.0.1:8631`, set a long random bearer token, and set the output target, either `tcp://127.0.0.1:9100` for a printer already exposed on 9100, or a USB device path such as `/dev/usb/lp0`. Run it as a systemd service.
-2. Install `cloudflared` and create a named tunnel that routes `receipt-printer.example.com` to `http://127.0.0.1:8631`:
+### Option A: Setup link (recommended)
+
+1. In the app, open **Printers**, choose **Add Printer**, and pick **Set up a new relay** (admins only). Enter the name and the relay URL you plan to expose (for example `https://receipt-printer.example.com`).
+2. The app shows an install command. Run it on the machine connected to the printer. The command works once and expires after 15 minutes. If it expires, choose **New install command** on the printer.
+3. The installer fetches a token from the app and installs and starts receipt-relay with it, so you do not copy a token by hand. When the installer finds no USB printer, or several, it asks you to set `RELAY_OUTPUT` in `/etc/receipt-relay/env` yourself. Set `RECEIPT_RELAY_INSTALL_URL` in the app's environment only if you host the installer script yourself.
+4. Continue with [Tunnel and Cloudflare Access](#tunnel-and-cloudflare-access) below. The relay itself still listens on `127.0.0.1:8631`.
+
+### Option B: Manual install
+
+Use this if you prefer to configure the relay yourself. Then add the printer with **I already have a relay token** (step 5).
+
+Install receipt-relay and give it a config: listen on `127.0.0.1:8631`, set a long random bearer token, and set the output target, either `tcp://127.0.0.1:9100` for a printer already exposed on 9100, or a USB device path such as `/dev/usb/lp0`. Run it as a systemd service. Then continue with [Tunnel and Cloudflare Access](#tunnel-and-cloudflare-access).
+
+### Tunnel and Cloudflare Access
+
+Both options need this.
+
+1. Install `cloudflared` and create a named tunnel that routes `receipt-printer.example.com` to `http://127.0.0.1:8631`:
 
 ```yaml
 tunnel: <tunnel-id>
@@ -110,16 +126,16 @@ cloudflared tunnel route dns <tunnel-name> receipt-printer.example.com
 cloudflared service install
 ```
 
-3. In Cloudflare Zero Trust, create an Access application for `receipt-printer.example.com` with a Service Auth policy, and create a service token. Requests without the token's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers are rejected at Cloudflare's edge and never reach the Pi. Keep the token id and secret for the next step.
+2. In Cloudflare Zero Trust, create an Access application for `receipt-printer.example.com` with a Service Auth policy, and create a service token. Requests without the token's `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers are rejected at Cloudflare's edge and never reach the Pi. Keep the token id and secret for the next step.
 
-The shim still checks its own bearer token as well, so both the Access service token and the shim token are required.
+The relay still checks its own bearer token as well, so both the Access service token and the relay token are required.
 
 ## 5. Add the printer in the app
 
-Open **Printers** in the app and add a printer:
+If you used the setup link in step 4, you already added the printer; add the Cloudflare Access values by choosing **Edit**. Otherwise, open **Printers** in the app and add a printer:
 
 - Endpoint URL: `https://receipt-printer.example.com`
-- Shim token: the bearer token from the shim config
+- Relay token: the bearer token from the relay config (skip this if you used a setup link)
 - Cloudflare Access client ID and secret: from the service token
 - Paper width (80mm or 58mm) and condensed text as needed
 

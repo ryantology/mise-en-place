@@ -17,7 +17,7 @@ const props = defineProps({
 
 const page = usePage();
 
-// Print shim status, requested once per printer after mount (no polling)
+// Relay status, requested once per printer after mount (no polling)
 const statusHttp = useHttp({});
 const printerStatuses = ref({});
 
@@ -73,11 +73,59 @@ watch(() => props.printers.map((printer) => printer.id), checkMissingPrinterStat
 const flashSuccess = computed(() => page.props.flash?.success);
 const flashError = computed(() => page.props.flash?.error);
 
+const isAdmin = computed(() => Boolean(page.props.auth?.user?.is_admin));
+
+// Install command issued by the last request; only present in that one response
+const relaySetup = computed(() => page.props.flash?.relay_setup ?? null);
+
+const copiedPrinterId = ref(null);
+let copiedTimer = null;
+
+async function copyInstallCommand(printer) {
+    try {
+        await navigator.clipboard.writeText(relaySetup.value.command);
+    } catch {
+        return;
+    }
+    copiedPrinterId.value = printer.id;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copiedPrinterId.value = null), 2000);
+}
+
+function formatExpiry(isoTimestamp) {
+    return new Date(isoTimestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatRelativeTime(isoTimestamp) {
+    const seconds = Math.round((new Date(isoTimestamp).getTime() - Date.now()) / 1000);
+    const units = [
+        ['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60],
+    ];
+    const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+    for (const [unit, unitSeconds] of units) {
+        if (Math.abs(seconds) >= unitSeconds) {
+            return formatter.format(Math.round(seconds / unitSeconds), unit);
+        }
+    }
+    return 'just now';
+}
+
+const requestingSetupLink = ref(null);
+
+function requestSetupLink(printer) {
+    requestingSetupLink.value = printer.id;
+    router.post(`/printers/${printer.id}/setup-link`, {}, {
+        preserveScroll: true,
+        onFinish: () => (requestingSetupLink.value = null),
+    });
+}
+
 // Add Printer dialog
 const showAddDialog = ref(false);
 const form = useForm({
     name: '',
     endpoint_url: '',
+    token_source: isAdmin.value ? 'generate' : 'manual',
     shim_token: '',
     cf_access_client_id: '',
     cf_access_client_secret: '',
@@ -86,7 +134,9 @@ const form = useForm({
 });
 
 function createPrinter() {
-    form.post('/printers', {
+    form.transform((data) => (
+        data.token_source === 'generate' ? { ...data, shim_token: '' } : data
+    )).post('/printers', {
         onSuccess: () => {
             form.reset();
             showAddDialog.value = false;
@@ -265,6 +315,58 @@ function statusColor(status) {
                         <span v-if="printer.condensed" class="ml-2">Condensed</span>
                     </p>
 
+                    <p
+                        v-if="printer.relay_setup_pending"
+                        class="text-sm text-amber-700 mb-3"
+                    >
+                        Waiting for relay setup
+                    </p>
+                    <p
+                        v-else-if="printer.relay_set_up_at"
+                        class="text-sm text-muted-foreground mb-3"
+                    >
+                        Relay set up {{ formatRelativeTime(printer.relay_set_up_at) }}
+                    </p>
+
+                    <div
+                        v-if="relaySetup && relaySetup.printer_id === printer.id"
+                        class="mb-3 rounded-md border bg-muted/40 p-3 space-y-2"
+                    >
+                        <p class="text-sm font-medium">Install command</p>
+                        <p class="text-sm text-muted-foreground">
+                            Run this on the machine connected to the printer.
+                        </p>
+                        <div class="flex items-start gap-2">
+                            <pre
+                                class="flex-1 overflow-x-auto rounded-md border bg-background p-2 text-xs"
+                                aria-label="Install command"
+                            ><code>{{ relaySetup.command }}</code></pre>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                @click="copyInstallCommand(printer)"
+                            >
+                                {{ copiedPrinterId === printer.id ? 'Copied' : 'Copy' }}
+                            </Button>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                            Works once. Expires at {{ formatExpiry(relaySetup.expires_at) }}.
+                        </p>
+                    </div>
+
+                    <div v-if="isAdmin" class="mb-3">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            :disabled="requestingSetupLink === printer.id"
+                            @click="requestSetupLink(printer)"
+                        >
+                            {{ requestingSetupLink === printer.id ? 'Creating...' : 'New install command' }}
+                        </Button>
+                    </div>
+
                     <!-- Recent Jobs toggle -->
                     <div v-if="printer.recent_jobs && printer.recent_jobs.length > 0">
                         <button
@@ -309,7 +411,7 @@ function statusColor(status) {
                 <DialogHeader>
                     <DialogTitle>Add Printer</DialogTitle>
                     <DialogDescription>
-                        Connect to a print shim that is attached to your thermal printer.
+                        Connect to a receipt-relay that is attached to your thermal printer.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -329,7 +431,7 @@ function statusColor(status) {
                         </div>
 
                         <div class="space-y-2">
-                            <Label for="printer-endpoint">Shim URL</Label>
+                            <Label for="printer-endpoint">Relay URL</Label>
                             <Input
                                 id="printer-endpoint"
                                 v-model="form.endpoint_url"
@@ -341,14 +443,32 @@ function statusColor(status) {
                             </p>
                         </div>
 
-                        <div class="space-y-2">
-                            <Label for="printer-token">Shim Token</Label>
+                        <fieldset v-if="isAdmin" class="space-y-2">
+                            <legend class="text-sm font-medium">Relay token</legend>
+                            <label class="flex items-center gap-2 text-sm">
+                                <input v-model="form.token_source" type="radio" value="generate" />
+                                Set up a new relay
+                            </label>
+                            <label class="flex items-center gap-2 text-sm">
+                                <input v-model="form.token_source" type="radio" value="manual" />
+                                I already have a relay token
+                            </label>
+                            <p v-if="form.token_source === 'generate'" class="text-sm text-muted-foreground">
+                                After you add the printer, you get an install command to run on the machine connected to it.
+                            </p>
+                            <p v-if="form.errors.token_source" class="text-sm text-red-600">
+                                {{ form.errors.token_source }}
+                            </p>
+                        </fieldset>
+
+                        <div v-if="form.token_source === 'manual'" class="space-y-2">
+                            <Label for="printer-token">Relay Token</Label>
                             <Input
                                 id="printer-token"
                                 v-model="form.shim_token"
                                 type="password"
                                 autocomplete="off"
-                                placeholder="Shim token"
+                                placeholder="Relay token"
                                 :class="{ 'border-red-500': form.errors.shim_token }"
                             />
                             <p v-if="form.errors.shim_token" class="text-sm text-red-600">
@@ -450,7 +570,7 @@ function statusColor(status) {
                         </div>
 
                         <div class="space-y-2">
-                            <Label for="edit-printer-endpoint">Shim URL</Label>
+                            <Label for="edit-printer-endpoint">Relay URL</Label>
                             <Input
                                 id="edit-printer-endpoint"
                                 v-model="editForm.endpoint_url"
@@ -461,12 +581,17 @@ function statusColor(status) {
                                 {{ editForm.errors.endpoint_url }}
                             </p>
                             <p v-else class="text-sm text-muted-foreground">
-                                Changing the URL? Enter the shim token and access client secret again below.
+                                <template v-if="editingPrinter?.shim_token_generated && isAdmin">
+                                    Changing the URL creates a new token and a new install command. Enter the access client secret again below.
+                                </template>
+                                <template v-else>
+                                    Changing the URL? Enter the relay token and access client secret again below.
+                                </template>
                             </p>
                         </div>
 
                         <div class="space-y-2">
-                            <Label for="edit-printer-token">Shim Token</Label>
+                            <Label for="edit-printer-token">Relay Token</Label>
                             <Input
                                 id="edit-printer-token"
                                 v-model="editForm.shim_token"
@@ -477,6 +602,9 @@ function statusColor(status) {
                             />
                             <p v-if="editForm.errors.shim_token" class="text-sm text-red-600">
                                 {{ editForm.errors.shim_token }}
+                            </p>
+                            <p v-else-if="editingPrinter?.shim_token_generated && isAdmin" class="text-sm text-muted-foreground">
+                                Leave blank to keep the current token. If you change the endpoint, the app creates a new token and a new install command.
                             </p>
                         </div>
 
