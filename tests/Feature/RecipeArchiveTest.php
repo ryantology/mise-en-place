@@ -275,6 +275,43 @@ class RecipeArchiveTest extends TestCase
         $this->assertSame($longUrl, Recipe::sole()->source_url);
     }
 
+    public function test_padded_title_already_in_the_destination_is_not_duplicated(): void
+    {
+        Recipe::create(['title' => '  Notes  ', 'source_url' => null]);
+        $this->insertSourceRecipe(['title' => '  Notes  ', 'source_url' => null]);
+        $this->exportSource();
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])
+            ->expectsOutputToContain('Imported 0 recipes, skipped 1')
+            ->assertSuccessful();
+
+        $this->assertSame(1, Recipe::count());
+    }
+
+    public function test_export_from_a_database_without_metadata_columns_reads_them_from_parsed_data(): void
+    {
+        $connection = DB::connection('recipe_source_fixture');
+        $connection->statement('drop table recipes');
+        $connection->statement('create table recipes (
+            id integer primary key autoincrement, title varchar not null, source_url varchar,
+            original_html text, raw_text text, parsed_data text, shopping_list text,
+            mise_en_place text, cooking_steps text, created_at datetime, updated_at datetime
+        )');
+        $connection->table('recipes')->insert([
+            'title' => 'Stew',
+            'source_url' => 'https://example.com/stew',
+            'parsed_data' => json_encode(['servings' => 6, 'prep_time' => '20 minutes', 'cook_time' => '2 hours']),
+        ]);
+        $this->exportSource();
+
+        $this->artisan('recipes:import', ['path' => $this->exportPath])->assertSuccessful();
+
+        $recipe = Recipe::sole();
+        $this->assertSame('6', $recipe->servings);
+        $this->assertSame('20 minutes', $recipe->prep_time);
+        $this->assertSame('2 hours', $recipe->cook_time);
+    }
+
     public function test_non_admins_cannot_export_or_import(): void
     {
         $member = User::factory()->withPasskey()->create();

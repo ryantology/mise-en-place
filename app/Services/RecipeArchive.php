@@ -33,6 +33,14 @@ class RecipeArchive
     private const JSON_FIELDS = ['parsed_data', 'shopping_list', 'mise_en_place', 'cooking_steps'];
 
     /**
+     * Columns added after the first release and backfilled from parsed_data.
+     * Older databases lack them, so export reads them from parsed_data too.
+     *
+     * @var list<string>
+     */
+    private const PARSED_METADATA_FIELDS = ['servings', 'prep_time', 'cook_time'];
+
+    /**
      * Build an archive from the recipes table on the given connection
      * (the app's own database when null).
      *
@@ -56,6 +64,14 @@ class RecipeArchive
             foreach (self::JSON_FIELDS as $field) {
                 $value = $row->{$field} ?? null;
                 $recipe[$field] = is_string($value) ? json_decode($value, true) : $value;
+            }
+
+            foreach (self::PARSED_METADATA_FIELDS as $field) {
+                $parsedValue = $recipe['parsed_data'][$field] ?? null;
+
+                if ($recipe[$field] === null && is_scalar($parsedValue)) {
+                    $recipe[$field] = (string) $parsedValue;
+                }
             }
 
             $recipes[] = $recipe;
@@ -158,7 +174,7 @@ class RecipeArchive
         $query = Recipe::query();
 
         if ($sourceUrl === null) {
-            $query->whereNull('source_url')->where('title', $title);
+            $query->whereNull('source_url')->whereRaw('trim(title) = ?', [$title]);
         } else {
             $query->where('source_url', $sourceUrl);
         }
