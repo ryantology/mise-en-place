@@ -3,7 +3,7 @@
 Mise En Place runs as two parts:
 
 - The app on Laravel Cloud (recipes, Claude parsing, receipt rendering, passkey login).
-- A small relay ([receipt-relay](https://github.com/ryantology/receipt-relay)) at home, next to the printer, reached through a Cloudflare Tunnel. The app sends finished receipt bytes to the shim over HTTPS.
+- A small relay ([receipt-relay](https://github.com/ryantology/receipt-relay)) at home, next to the printer, reached through a Cloudflare Tunnel. The app sends finished receipt bytes to the relay over HTTPS.
 
 Nothing at home accepts inbound connections, and nothing polls the app, so the app can hibernate when idle.
 

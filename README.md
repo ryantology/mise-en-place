@@ -32,7 +32,7 @@ The three sections follow the culinary concept of *mise en place* ("everything i
 
 - **The app** runs on [Laravel Cloud](https://cloud.laravel.com/) (Postgres, sessions and cache in the database, no queue workers or scheduler, so it can hibernate when idle).
 - **Login** is passkeys only. There is no sign-up: an admin sends invite emails (`php artisan user:invite {email} {name} --admin` for the first admin), and each invite link is single-use and expires after 24 hours.
-- **Printing** goes through a small relay, [receipt-relay](https://github.com/ryantology/receipt-relay), that runs at home next to the printer. The app renders ESC/POS bytes and posts them over HTTPS to the shim, which is reached through a Cloudflare Tunnel protected by a Cloudflare Access service token. Nothing at home accepts inbound connections.
+- **Printing** goes through a small relay, [receipt-relay](https://github.com/ryantology/receipt-relay), that runs at home next to the printer. The app renders ESC/POS bytes and posts them over HTTPS to the relay, which is reached through a Cloudflare Tunnel protected by a Cloudflare Access service token. Nothing at home accepts inbound connections.
 
 Step-by-step setup is in [docs/deployment.md](docs/deployment.md).
 
