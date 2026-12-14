@@ -153,9 +153,6 @@ class PrinterController extends Controller
     }
 
     /**
-     * Compare endpoints ignoring a trailing slash and the case of the scheme and host.
-     */
-    /**
      * An endpoint is a plain HTTPS base URL. Query strings, fragments and
      * embedded credentials would leak into every request or hide the real host.
      *
@@ -164,7 +161,9 @@ class PrinterController extends Controller
     private static function endpointUrlRules(): array
     {
         return [
+            'bail',
             'required',
+            'string',
             'url:https',
             'max:255',
             function (string $attribute, mixed $value, Closure $fail): void {

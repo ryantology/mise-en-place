@@ -84,9 +84,9 @@ Recipes move between installs as a JSON export, so nothing has to be copied onto
 
 2. Sign in to the hosted app as an admin, open **Recipes**, choose **Import**, and pick `recipes.json`.
 
-Recipes whose source URL already exists are skipped, so importing twice does not duplicate anything. The scraped page HTML is not exported (nothing uses it after a recipe is saved, and it is most of the file size), and print jobs and printers are not copied; add printers by hand (step 5).
+Recipes whose source URL (or, without one, title) already exists are skipped, so importing twice does not duplicate anything. This also means two saved recipes that share a source URL come back as one. The scraped page HTML is not exported (nothing uses it after a recipe is saved, and it is most of the file size), and print jobs and printers are not copied; add printers by hand (step 5).
 
-**Export** on the Recipes page downloads the same format, which doubles as a backup. `php artisan recipes:import recipes.json --dry-run` imports one from the command line.
+**Export** on the Recipes page downloads the same format, which you can keep as a copy of your recipes (subject to the duplicate rule above). To import from the command line instead, preview the counts with `php artisan recipes:import recipes.json --dry-run`, which saves nothing, then run `php artisan recipes:import recipes.json`.
 
 ## 4. Print shim at home
 
