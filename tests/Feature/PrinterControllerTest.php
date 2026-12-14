@@ -51,6 +51,171 @@ class PrinterControllerTest extends TestCase
         ], $overrides));
     }
 
+    private function actAsAdmin(): User
+    {
+        $admin = User::factory()->admin()->withPasskey()->create();
+        $this->actingAs($admin);
+
+        return $admin;
+    }
+
+    private function codeFromCommand(string $command): string
+    {
+        return basename(trim(strrchr($command, ' ')));
+    }
+
+    public function test_admin_can_add_printer_with_generated_token(): void
+    {
+        $this->actAsAdmin();
+
+        $response = $this->post('/printers', $this->printerPayload([
+            'shim_token' => null,
+            'token_source' => 'generate',
+        ]));
+
+        $response->assertRedirect('/printers');
+        $printer = Printer::firstOrFail();
+        $this->assertSame(48, strlen($printer->shim_token));
+        $this->assertTrue($printer->shim_token_generated);
+
+        $flash = session('relay_setup');
+        $this->assertSame($printer->id, $flash['printer_id']);
+        $this->assertStringContainsString('/relay-setup/', $flash['command']);
+        $this->assertStringNotContainsString($printer->shim_token, json_encode($flash));
+        $this->assertStringNotContainsString($printer->shim_token, $response->getContent());
+    }
+
+    public function test_members_cannot_generate_tokens(): void
+    {
+        $response = $this->post('/printers', $this->printerPayload([
+            'shim_token' => null,
+            'token_source' => 'generate',
+        ]));
+
+        $response->assertSessionHasErrors('token_source');
+        $this->assertSame(0, Printer::count());
+    }
+
+    public function test_generate_mode_rejects_an_entered_token(): void
+    {
+        $this->actAsAdmin();
+
+        $response = $this->post('/printers', $this->printerPayload(['token_source' => 'generate']));
+
+        $response->assertSessionHasErrors('shim_token');
+        $this->assertSame(0, Printer::count());
+    }
+
+    public function test_manual_token_still_works(): void
+    {
+        $this->post('/printers', $this->printerPayload(['token_source' => 'manual']))
+            ->assertRedirect('/printers');
+
+        $printer = Printer::firstOrFail();
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertFalse($printer->shim_token_generated);
+        $this->assertNull(session('relay_setup'));
+    }
+
+    public function test_admin_can_create_new_install_command_without_changing_token(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->post("/printers/{$printer->id}/setup-link")->assertRedirect('/printers');
+        $firstCode = $this->codeFromCommand(session('relay_setup')['command']);
+
+        $this->post("/printers/{$printer->id}/setup-link")->assertRedirect('/printers');
+        $secondCommand = session('relay_setup')['command'];
+
+        $this->assertSame('shim-token-value', $printer->fresh()->shim_token);
+        $this->postJson("/relay-setup/{$firstCode}")->assertNotFound();
+        $this->postJson('/relay-setup/'.$this->codeFromCommand($secondCommand))
+            ->assertOk()
+            ->assertJson(['token' => 'shim-token-value']);
+    }
+
+    public function test_members_cannot_create_install_commands(): void
+    {
+        $printer = $this->createPrinter();
+
+        $this->post("/printers/{$printer->id}/setup-link")->assertForbidden();
+    }
+
+    public function test_changing_endpoint_of_generated_printer_rotates_token(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://other.example.com',
+        ])->assertRedirect('/printers');
+
+        $printer->refresh();
+        $this->assertNotSame('shim-token-value', $printer->shim_token);
+        $this->assertSame(48, strlen($printer->shim_token));
+        $this->assertTrue($printer->shim_token_generated);
+        $this->assertSame($printer->id, session('relay_setup')['printer_id']);
+        $this->assertStringContainsString('/relay-setup/', session('relay_setup')['command']);
+    }
+
+    public function test_entering_a_token_by_hand_marks_it_as_not_generated(): void
+    {
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Kitchen Printer',
+            'endpoint_url' => 'https://printer.example.com',
+            'shim_token' => 'typed-by-hand',
+        ])->assertRedirect('/printers');
+
+        $printer->refresh();
+        $this->assertSame('typed-by-hand', $printer->shim_token);
+        $this->assertFalse($printer->shim_token_generated);
+        $this->assertNull(session('relay_setup'));
+    }
+
+    public function test_editing_generated_printer_without_endpoint_change_keeps_token(): void
+    {
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->put("/printers/{$printer->id}", [
+            'name' => 'Renamed',
+            'endpoint_url' => 'https://printer.example.com',
+        ])->assertRedirect('/printers');
+
+        $printer->refresh();
+        $this->assertSame('Renamed', $printer->name);
+        $this->assertSame('shim-token-value', $printer->shim_token);
+        $this->assertTrue($printer->shim_token_generated);
+        $this->assertNull(session('relay_setup'));
+    }
+
+    public function test_index_reports_relay_setup_state(): void
+    {
+        $this->actAsAdmin();
+        $printer = $this->createPrinter(['shim_token_generated' => true]);
+
+        $this->get('/printers')->assertInertia(fn ($page) => $page
+            ->where('printers.0.shim_token_generated', true)
+            ->where('printers.0.relay_setup_pending', false)
+            ->where('printers.0.relay_set_up_at', null));
+
+        $this->post("/printers/{$printer->id}/setup-link");
+        $code = $this->codeFromCommand(session('relay_setup')['command']);
+
+        $this->get('/printers')->assertInertia(fn ($page) => $page
+            ->where('printers.0.relay_setup_pending', true)
+            ->where('printers.0.relay_set_up_at', null));
+
+        $this->postJson("/relay-setup/{$code}")->assertOk();
+
+        $this->get('/printers')->assertInertia(fn ($page) => $page
+            ->where('printers.0.relay_setup_pending', false)
+            ->whereNot('printers.0.relay_set_up_at', null));
+    }
+
     public function test_printers_page_loads(): void
     {
         $response = $this->get('/printers');

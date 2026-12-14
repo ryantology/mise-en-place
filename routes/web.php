@@ -77,6 +77,8 @@ Route::middleware(['auth', 'passkey.setup'])->group(function () {
     Route::get('account', [AccountController::class, 'index'])->name('account.index');
 
     Route::middleware('can:admin')->group(function () {
+        Route::post('printers/{printer}/setup-link', [PrinterController::class, 'setupLink'])->name('printers.setupLink');
+
         Route::get('users', [UserController::class, 'index'])->name('users.index');
         Route::post('users', [UserController::class, 'store'])->name('users.store');
         Route::post('users/{user}/invite', [UserController::class, 'invite'])->name('users.invite');

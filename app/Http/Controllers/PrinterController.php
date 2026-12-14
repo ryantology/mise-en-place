@@ -7,12 +7,15 @@ use App\Enums\PrintJobStatus;
 use App\Exceptions\PrintShimException;
 use App\Models\Printer;
 use App\Models\Recipe;
+use App\Models\RelaySetupLink;
 use App\Services\PrintShimClient;
 use App\Services\ReceiptFormatterService;
+use App\Services\RelaySetupService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -24,7 +27,7 @@ class PrinterController extends Controller
 
     public function index(): Response
     {
-        $printers = Printer::with(['printJobs' => function ($query) {
+        $printers = Printer::with(['setupLinks', 'printJobs' => function ($query) {
             $query->with('recipe:id,title')
                 ->latest('requested_at');
         }])->get()->map(function (Printer $printer) {
@@ -35,6 +38,9 @@ class PrinterController extends Controller
                 'cf_access_client_id' => $printer->cf_access_client_id,
                 'has_shim_token' => filled($printer->shim_token),
                 'has_cf_access_client_secret' => filled($printer->cf_access_client_secret),
+                'shim_token_generated' => $printer->shim_token_generated,
+                'relay_set_up_at' => $printer->relay_set_up_at?->toISOString(),
+                'relay_setup_pending' => $printer->setupLinks->contains(fn (RelaySetupLink $link) => $link->isUsable()),
                 'paper_width' => $printer->paper_width,
                 'condensed' => $printer->condensed,
                 'is_default' => $printer->is_default,
@@ -55,22 +61,32 @@ class PrinterController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, RelaySetupService $relaySetup): RedirectResponse
     {
+        $generateToken = $request->input('token_source') === 'generate';
+
+        if ($generateToken && ! Gate::allows('admin')) {
+            throw ValidationException::withMessages([
+                'token_source' => 'Only admins can generate a relay token.',
+            ]);
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'endpoint_url' => self::endpointUrlRules(),
-            'shim_token' => 'required|string',
+            'token_source' => 'nullable|string|in:generate,manual',
+            'shim_token' => $generateToken ? 'prohibited' : 'required|string',
             'cf_access_client_id' => 'nullable|string|max:255',
             'cf_access_client_secret' => 'nullable|string|required_with:cf_access_client_id',
             'paper_width' => 'nullable|integer|in:58,80',
             'condensed' => 'nullable|boolean',
         ]);
 
-        Printer::create([
+        $printer = Printer::create([
             'name' => $validated['name'],
             'endpoint_url' => rtrim($validated['endpoint_url'], '/'),
-            'shim_token' => $validated['shim_token'],
+            'shim_token' => $generateToken ? $relaySetup->generateToken() : $validated['shim_token'],
+            'shim_token_generated' => $generateToken,
             'cf_access_client_id' => $validated['cf_access_client_id'] ?? null,
             'cf_access_client_secret' => $validated['cf_access_client_secret'] ?? null,
             'paper_width' => $validated['paper_width'] ?? 80,
@@ -78,11 +94,39 @@ class PrinterController extends Controller
             'is_default' => Printer::count() === 0,
         ]);
 
-        return redirect()->route('printers.index')
+        $redirect = redirect()->route('printers.index')
             ->with('success', 'Printer added.');
+
+        if ($generateToken) {
+            $redirect->with('relay_setup', $this->issueSetupLink($relaySetup, $printer));
+        }
+
+        return $redirect;
     }
 
-    public function update(Request $request, Printer $printer): RedirectResponse
+    public function setupLink(Printer $printer, RelaySetupService $relaySetup): RedirectResponse
+    {
+        return redirect()->route('printers.index')
+            ->with('relay_setup', $this->issueSetupLink($relaySetup, $printer));
+    }
+
+    /**
+     * Issue a setup link and shape it for the flash. The plain token is never included.
+     *
+     * @return array{printer_id: int, command: string, expires_at: string}
+     */
+    private function issueSetupLink(RelaySetupService $relaySetup, Printer $printer): array
+    {
+        $link = $relaySetup->issue($printer);
+
+        return [
+            'printer_id' => $printer->id,
+            'command' => $link['command'],
+            'expires_at' => $link['expires_at']->toISOString(),
+        ];
+    }
+
+    public function update(Request $request, Printer $printer, RelaySetupService $relaySetup): RedirectResponse
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -102,13 +146,27 @@ class PrinterController extends Controller
             'condensed' => $validated['condensed'] ?? false,
         ];
 
-        if (! self::sameEndpoint($printer->endpoint_url, $attributes['endpoint_url'])) {
-            $this->requireSecretsForNewEndpoint($validated, $attributes['cf_access_client_id']);
+        $endpointChanged = ! self::sameEndpoint($printer->endpoint_url, $attributes['endpoint_url']);
+        $tokenEntered = filled($validated['shim_token'] ?? null);
+
+        // A generated token is not known to the person editing, so a new endpoint
+        // gets a fresh one and an install command instead of a re-entry prompt.
+        $rotateGeneratedToken = $endpointChanged
+            && ! $tokenEntered
+            && $printer->shim_token_generated
+            && Gate::allows('admin');
+
+        if ($endpointChanged) {
+            $this->requireSecretsForNewEndpoint($validated, $attributes['cf_access_client_id'], $rotateGeneratedToken);
         }
 
         // Blank secrets mean "keep the stored value"; stored values are never sent to the browser.
-        if (filled($validated['shim_token'] ?? null)) {
+        if ($tokenEntered) {
             $attributes['shim_token'] = $validated['shim_token'];
+            $attributes['shim_token_generated'] = false;
+        } elseif ($rotateGeneratedToken) {
+            $attributes['shim_token'] = $relaySetup->generateToken();
+            $attributes['shim_token_generated'] = true;
         }
 
         if (blank($attributes['cf_access_client_id'])) {
@@ -123,8 +181,14 @@ class PrinterController extends Controller
 
         $printer->update($attributes);
 
-        return redirect()->route('printers.index')
+        $redirect = redirect()->route('printers.index')
             ->with('success', 'Printer updated.');
+
+        if ($rotateGeneratedToken) {
+            $redirect->with('relay_setup', $this->issueSetupLink($relaySetup, $printer));
+        }
+
+        return $redirect;
     }
 
     /**
@@ -135,11 +199,11 @@ class PrinterController extends Controller
      *
      * @throws ValidationException
      */
-    private function requireSecretsForNewEndpoint(array $validated, ?string $accessClientId): void
+    private function requireSecretsForNewEndpoint(array $validated, ?string $accessClientId, bool $tokenWillBeGenerated = false): void
     {
         $messages = [];
 
-        if (blank($validated['shim_token'] ?? null)) {
+        if (! $tokenWillBeGenerated && blank($validated['shim_token'] ?? null)) {
             $messages['shim_token'] = 'Enter the shim token again when changing the endpoint URL.';
         }
 
