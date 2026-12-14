@@ -40,6 +40,10 @@ return [
         ],
     ],
 
+    'receipt_relay' => [
+        'install_url' => env('RECEIPT_RELAY_INSTALL_URL', 'https://raw.githubusercontent.com/ryantology/receipt-relay/main/install.sh'),
+    ],
+
     'receipt' => [
         'cjk_font' => resource_path('fonts/NotoSansCJKsc-Regular.otf'),
     ],
