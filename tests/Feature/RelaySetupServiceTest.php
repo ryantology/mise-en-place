@@ -95,6 +95,16 @@ class RelaySetupServiceTest extends TestCase
         $this->assertSame(2, RelaySetupLink::count());
     }
 
+    public function test_printer_without_token_leaves_link_unused(): void
+    {
+        $this->printer->update(['shim_token' => null]);
+        $code = $this->codeFromCommand($this->service->issue($this->printer)['command']);
+
+        $this->assertNull($this->service->redeem($code));
+        $this->assertNull($this->printer->setupLinks()->sole()->used_at);
+        $this->assertNull($this->printer->fresh()->relay_set_up_at);
+    }
+
     public function test_unknown_code_returns_null(): void
     {
         $this->assertNull($this->service->redeem('not-a-real-code'));

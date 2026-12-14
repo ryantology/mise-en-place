@@ -61,19 +61,29 @@ class RelaySetupService
      */
     public function redeem(string $code): ?string
     {
-        return DB::transaction(function () use ($code) {
+        $codeHash = RelaySetupLink::hashCode($code);
+
+        return DB::transaction(function () use ($codeHash) {
+            $unlockedLink = RelaySetupLink::query()->where('code_hash', $codeHash)->first();
+
+            if ($unlockedLink === null) {
+                return null;
+            }
+
+            // Lock order matches issue(): printer row first, then the link.
+            // SQLite ignores row locks; Postgres in production honors them.
+            $printer = Printer::query()->whereKey($unlockedLink->printer_id)->lockForUpdate()->first();
+
+            if ($printer === null || blank($printer->shim_token)) {
+                return null;
+            }
+
             $link = RelaySetupLink::query()
-                ->where('code_hash', RelaySetupLink::hashCode($code))
+                ->where('code_hash', $codeHash)
                 ->lockForUpdate()
                 ->first();
 
             if ($link === null || ! $link->isUsable()) {
-                return null;
-            }
-
-            $printer = $link->printer;
-
-            if ($printer === null) {
                 return null;
             }
 
